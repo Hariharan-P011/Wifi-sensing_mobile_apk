@@ -1,0 +1,231 @@
+package com.example.wifisensemobile.ui
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.Button
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.RadioButton
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.example.wifisensemobile.heatmap.CoverageVerdict
+import com.example.wifisensemobile.heatmap.HeatColors
+import com.example.wifisensemobile.heatmap.HeatmapModel
+import com.example.wifisensemobile.heatmap.Room
+import com.example.wifisensemobile.model.WifiNetwork
+import com.example.wifisensemobile.viewmodel.SavedSurvey
+import com.example.wifisensemobile.viewmodel.ScanUiState
+import com.example.wifisensemobile.viewmodel.SurveyStage
+import com.example.wifisensemobile.viewmodel.SurveyUiState
+import com.example.wifisensemobile.viewmodel.WifiSenseViewModel
+
+@Composable
+fun HeatmapScreen(vm: WifiSenseViewModel, scan: ScanUiState, survey: SurveyUiState, saved: List<SavedSurvey>, onScan: () -> Unit) {
+    LazyColumn(
+        Modifier.fillMaxSize().padding(horizontal = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        item {
+            Spacer(Modifier.height(12.dp))
+            Text("Signal survey", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
+            Hint(
+                when (survey.stage) {
+                    SurveyStage.ROOM -> "Step 1 of 3: room size"
+                    SurveyStage.HOTSPOT -> "Step 2 of 3: where is the hotspot?"
+                    SurveyStage.MEASURE -> "Step 3 of 3: walk the room and tap where you stand"
+                }
+            )
+        }
+        when (survey.stage) {
+            SurveyStage.ROOM -> roomStep(vm, survey, saved)
+            SurveyStage.HOTSPOT -> hotspotStep(vm, scan, survey, onScan)
+            SurveyStage.MEASURE -> measureStep(vm, survey)
+        }
+        item { Spacer(Modifier.height(16.dp)) }
+    }
+}
+
+private fun LazyListScope.roomStep(vm: WifiSenseViewModel, s: SurveyUiState, saved: List<SavedSurvey>) {
+    item {
+        Panel("Room size") {
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                OutlinedTextField(
+                    value = s.widthText, onValueChange = { vm.setRoomText(width = it) }, label = { Text("Width (m)") },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), singleLine = true, modifier = Modifier.weight(1f)
+                )
+                OutlinedTextField(
+                    value = s.lengthText, onValueChange = { vm.setRoomText(length = it) }, label = { Text("Length (m)") },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), singleLine = true, modifier = Modifier.weight(1f)
+                )
+            }
+            s.fieldError?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
+            Button(onClick = vm::confirmRoom, modifier = Modifier.fillMaxWidth()) { Text("Next: place the hotspot") }
+        }
+    }
+    if (saved.isNotEmpty()) {
+        item { Text("Saved surveys", style = MaterialTheme.typography.titleMedium) }
+        items(saved, key = { it.id }) { sv ->
+            Panel {
+                Text(sv.name, fontWeight = FontWeight.SemiBold)
+                Hint("${sv.widthM} x ${sv.lengthM} m • ${sv.points} reading(s)")
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(onClick = { vm.loadSurvey(sv.id) }) { Text("Open") }
+                    TextButton(onClick = { vm.deleteSurvey(sv.id) }) { Text("Delete", color = Danger) }
+                }
+            }
+        }
+    }
+}
+
+private fun LazyListScope.hotspotStep(vm: WifiSenseViewModel, scan: ScanUiState, s: SurveyUiState, onScan: () -> Unit) {
+    val room = s.room ?: return
+    item {
+        Panel("1. Tap where the hotspot stands") {
+            RoomCanvas(room, s.hotspotPos, emptyList(), null, false, onTap = vm::placeHotspot)
+            Hint(
+                s.hotspotPos?.let { "Hotspot at (${"%.1f".format(it.x)}, ${"%.1f".format(it.y)}) m. Tap again to move it." }
+                    ?: "Top-left is (0, 0). The room is ${room.widthM} x ${room.lengthM} m."
+            )
+        }
+    }
+    item {
+        Panel("2. Which network is the hotspot?") {
+            OutlinedButton(onClick = onScan, modifier = Modifier.fillMaxWidth()) { Text("Scan again") }
+            if (scan.networks.isEmpty()) Hint("No networks yet. Scan first.")
+            Hint("Tip: use a second device or an ESP32 as the hotspot. A phone cannot scan its own hotspot.")
+        }
+    }
+    items(scan.networks, key = { "hs_${it.bssid}_${it.frequencyMhz}" }) { n -> HotspotChoice(n, n.bssid.equals(s.hotspotBssid, true)) { vm.chooseHotspotNetwork(n) } }
+    item {
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+            OutlinedButton(onClick = { vm.backTo(SurveyStage.ROOM) }) { Text("Back") }
+            Button(onClick = vm::confirmHotspot, enabled = s.hotspotPos != null && s.hotspotBssid.isNotBlank(), modifier = Modifier.weight(1f)) {
+                Text("Start survey")
+            }
+        }
+    }
+}
+
+@Composable
+private fun HotspotChoice(n: WifiNetwork, selected: Boolean, onClick: () -> Unit) {
+    Panel {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            RadioButton(selected = selected, onClick = onClick)
+            Column(Modifier.weight(1f)) {
+                Text(n.displayName, fontWeight = FontWeight.SemiBold)
+                Hint("Ch ${n.channel} • ${n.band.label} • ${n.bssid}")
+            }
+            Text("${n.rssi} dBm", color = Teal)
+        }
+    }
+}
+
+private fun LazyListScope.measureStep(vm: WifiSenseViewModel, s: SurveyUiState) {
+    val room = s.room ?: return
+    val need = HeatmapModel.MIN_POINTS_FOR_MAP
+    item {
+        Panel {
+            Text(
+                if (s.grid == null) "Readings: ${s.points.size} / $need" else "Readings: ${s.points.size} • coverage map ready",
+                fontWeight = FontWeight.SemiBold
+            )
+            if (s.measuring) LinearProgressIndicator(Modifier.fillMaxWidth())
+            if (s.message.isNotBlank()) Text(s.message, style = MaterialTheme.typography.bodySmall, color = Teal)
+            Box {
+                RoomCanvas(room, s.hotspotPos, s.points, s.grid, s.showValues, onTap = vm::measureAt)
+            }
+            if (s.grid != null) Legend() else Hint("Tap $need different spots (near, middle and far from the hotspot works best) and the full-room map is drawn.")
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Checkbox(checked = s.showValues, onCheckedChange = vm::setShowValues)
+                Text("Show values")
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(onClick = vm::deleteLast, enabled = s.points.isNotEmpty() && !s.measuring) { Text("Delete last") }
+                OutlinedButton(onClick = vm::resetWalk, enabled = s.points.isNotEmpty() && !s.measuring) { Text("Reset walk") }
+                OutlinedButton(onClick = { vm.backTo(SurveyStage.HOTSPOT) }) { Text("Move hotspot") }
+            }
+        }
+    }
+    val grid = s.grid
+    val hs = s.hotspotPos
+    if (grid != null && hs != null) {
+        item { CoveragePanel(room, s) }
+    }
+    item {
+        OutlinedButton(onClick = vm::newSurvey, modifier = Modifier.fillMaxWidth()) { Text("New survey (different room)") }
+        Hint("Readings are saved automatically and listed under Saved surveys on the first step.")
+    }
+}
+
+@Composable
+private fun CoveragePanel(room: Room, s: SurveyUiState) {
+    val summary = remember(s.grid, s.points, s.hotspotPos) { HeatmapModel.summarize(s.grid!!, room, s.hotspotPos!!) }
+    val fit = remember(s.points, s.hotspotPos) { HeatmapModel.fit(s.hotspotPos!!, s.points) }
+    Panel("Coverage summary") {
+        val color = when (summary.verdict) {
+            CoverageVerdict.EXCELLENT -> Good; CoverageVerdict.GOOD -> Teal
+            CoverageVerdict.PATCHY -> Amber; CoverageVerdict.POOR -> Danger
+        }
+        Text("Overall: ${summary.verdict.label}", color = color, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+        Text(summary.advice)
+        StatRow("Area above -67 dBm (video calls)", "${summary.pctAbove67}%")
+        StatRow("Area above -70 dBm (usable)", "${summary.pctAbove70}%")
+        StatRow("Area above -80 dBm (barely)", "${summary.pctAbove80}%")
+        StatRow("Average", "${"%.0f".format(summary.averageRssi)} dBm")
+        StatRow("Weakest spot", "${"%.0f".format(summary.weakestRssi)} dBm at (${"%.1f".format(summary.weakest.x)}, ${"%.1f".format(summary.weakest.y)}) m")
+        StatRow("Strongest", "${"%.0f".format(summary.strongestRssi)} dBm")
+        Hint(
+            "Model: path-loss exponent ${"%.1f".format(fit.exponent)}" +
+                (if (fit.dataDriven) " (fitted to your readings)" else " (typical indoor value, readings were at similar distances)") +
+                ". Areas far from every reading are estimated, so add more readings in weak corners to firm up the map."
+        )
+    }
+}
+
+@Composable
+private fun StatRow(label: String, value: String) {
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+        Text(label, style = MaterialTheme.typography.bodySmall, color = Muted, modifier = Modifier.weight(1f))
+        Text(value, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
+    }
+}
+
+@Composable
+private fun Legend() {
+    Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+        Box(
+            Modifier.fillMaxWidth().height(10.dp).clip(RoundedCornerShape(5.dp))
+                .background(Brush.horizontalGradient(HeatColors.gradientColors.map { Color(it) }))
+        )
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            listOf("-90 dBm weak", "-65", "-40 dBm strong").forEach { Text(it, fontSize = 10.sp, color = Muted) }
+        }
+    }
+}

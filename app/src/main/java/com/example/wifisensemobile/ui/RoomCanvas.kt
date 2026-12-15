@@ -1,0 +1,103 @@
+package com.example.wifisensemobile.ui
+
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.drawText
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.unit.sp
+import com.example.wifisensemobile.heatmap.HeatColors
+import com.example.wifisensemobile.heatmap.HeatGrid
+import com.example.wifisensemobile.heatmap.Point2
+import com.example.wifisensemobile.heatmap.Room
+import com.example.wifisensemobile.heatmap.SurveyPoint
+
+/**
+ * Top-down plan of the room. Draws the heat grid (when there is one), the hotspot, the readings
+ * and dashed hotspot-to-reading lines. Taps are reported in room metres.
+ */
+@Composable
+fun RoomCanvas(
+    room: Room,
+    hotspot: Point2?,
+    points: List<SurveyPoint>,
+    grid: HeatGrid?,
+    showValues: Boolean,
+    onTap: (Point2) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val measurer = rememberTextMeasurer()
+    val aspect = (room.widthM / room.lengthM).toFloat().coerceIn(0.6f, 1.8f)
+
+    fun layout(w: Float, h: Float): Triple<Float, Float, Float> {          // scale px/m, offsetX, offsetY
+        val s = minOf(w / room.widthM.toFloat(), h / room.lengthM.toFloat())
+        return Triple(s, (w - room.widthM.toFloat() * s) / 2f, (h - room.lengthM.toFloat() * s) / 2f)
+    }
+
+    Canvas(
+        modifier.fillMaxWidth().aspectRatio(aspect).pointerInput(room) {
+            detectTapGestures { tap ->
+                val (s, ox, oy) = layout(size.width.toFloat(), size.height.toFloat())
+                val x = ((tap.x - ox) / s).toDouble()
+                val y = ((tap.y - oy) / s).toDouble()
+                if (x in 0.0..room.widthM && y in 0.0..room.lengthM) onTap(Point2(x, y))
+            }
+        }
+    ) {
+        val (s, ox, oy) = layout(size.width, size.height)
+        val roomW = room.widthM.toFloat() * s
+        val roomH = room.lengthM.toFloat() * s
+        fun px(p: Point2) = Offset(ox + p.x.toFloat() * s, oy + p.y.toFloat() * s)
+
+        drawRect(Color(0xFF0B1A24), Offset(ox, oy), Size(roomW, roomH))
+        if (grid != null) clipRect(ox, oy, ox + roomW, oy + roomH) {
+            val cell = grid.cellM.toFloat() * s
+            for (r in 0 until grid.rows) for (c in 0 until grid.cols) {
+                drawRect(
+                    Color(HeatColors.argb(grid.at(c, r))),
+                    Offset(ox + c * cell, oy + r * cell),
+                    Size(cell + 1f, cell + 1f)
+                )
+            }
+        } else {
+            // faint metre grid so the user can judge where to tap
+            var m = 1
+            while (m < room.widthM) { drawLine(Color(0x22FFFFFF), Offset(ox + m * s, oy), Offset(ox + m * s, oy + roomH)); m++ }
+            m = 1
+            while (m < room.lengthM) { drawLine(Color(0x22FFFFFF), Offset(ox, oy + m * s), Offset(ox + roomW, oy + m * s)); m++ }
+        }
+        drawRect(Teal, Offset(ox, oy), Size(roomW, roomH), style = Stroke(3f))
+
+        val label = TextStyle(color = Color.White, fontSize = 11.sp)
+        if (hotspot != null) {
+            val h = px(hotspot)
+            points.forEach {
+                drawLine(Color(0xAAFFFFFF), h, px(it.pos), 2f, pathEffect = PathEffect.dashPathEffect(floatArrayOf(10f, 10f)))
+            }
+        }
+        points.forEach {
+            val o = px(it.pos)
+            drawCircle(Color.Black, 9f, o)
+            drawCircle(Color.White, 6f, o)
+            if (showValues) drawText(measurer, it.rssi.toInt().toString(), Offset(o.x + 10f, o.y - 28f), label)
+        }
+        if (hotspot != null) {
+            val h = px(hotspot)
+            drawCircle(Color.Black, 15f, h)
+            drawCircle(Color.White, 11f, h)
+            drawCircle(Amber, 6f, h)
+            drawText(measurer, "Hotspot", Offset((h.x + 16f).coerceAtMost(size.width - 60f), h.y - 8f), label)
+        }
+    }
+}
