@@ -1,3 +1,4 @@
+<<<<<<< HEAD
 # Wi-Fi Sense Mobile
 
 Android app (Kotlin, Jetpack Compose, Room) with three tools:
@@ -49,3 +50,6 @@ app/src/main/java/com/example/wifisensemobile/
   ui/                                                     <- Compose screens
 app/src/test/                                             <- JUnit tests for congestion, heatmap, drone
 ```
+=======
+# Wifi-sensing_mobile_apk
+>>>>>>> 4284af175b03342f1b796b29f6bc64f7bfdb9c27
