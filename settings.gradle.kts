@@ -13,4 +13,4 @@ dependencyResolutionManagement {
     }
 }
 rootProject.name = "WiFiSenseMobile"
-include(":app")
+include(":app", ":core")

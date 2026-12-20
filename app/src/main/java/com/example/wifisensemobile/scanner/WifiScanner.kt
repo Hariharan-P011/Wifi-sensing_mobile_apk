@@ -8,6 +8,7 @@ import android.net.wifi.ScanResult
 import android.net.wifi.WifiManager
 import android.os.Build
 import com.example.wifisensemobile.model.WifiNetwork
+import com.example.wifisensemobile.model.frequencyToChannel
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
@@ -96,15 +97,5 @@ class WifiScanner(context: Context) {
             channelWidthMhz = widthMhz,
             centerFreqMhz = center
         )
-    }
-
-    companion object {
-        fun frequencyToChannel(frequency: Int): Int = when {
-            frequency == 2484 -> 14
-            frequency in 2412..2472 -> (frequency - 2407) / 5
-            frequency in 5000..5895 -> (frequency - 5000) / 5
-            frequency in 5955..7115 -> (frequency - 5950) / 5
-            else -> -1
-        }
     }
 }
