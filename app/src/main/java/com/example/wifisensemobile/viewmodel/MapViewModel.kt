@@ -19,6 +19,9 @@ import com.example.wifisensemobile.heatmap.WallFit
 import com.example.wifisensemobile.heatmap.WallModel
 import com.example.wifisensemobile.heatmap.WallMaterial
 import com.example.wifisensemobile.model.WifiNetwork
+import com.example.wifisensemobile.positioning.MemoryPositioningPrefs
+import com.example.wifisensemobile.positioning.PositionMode
+import com.example.wifisensemobile.positioning.PositioningPrefs
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -57,17 +60,28 @@ data class SurveyUiState(
     /** Add-wall mode: two taps on the plan, then a material. */
     val wallMode: Boolean = false,
     val wallStart: Point2? = null,
-    val wallEnd: Point2? = null
+    val wallEnd: Point2? = null,
+    val mode: PositionMode = PositionMode.TAPS,
+    val arAvailable: Boolean = false,
+    /** The "hold the phone the same way" tip, shown until dismissed once. */
+    val showTip: Boolean = false
 )
 
 /** The Map tab: room survey wizard, measuring, and saved surveys. */
 class MapViewModel(
     private val scans: ScanRepository,
-    private val surveys: SurveyRepository
+    private val surveys: SurveyRepository,
+    private val prefs: PositioningPrefs = MemoryPositioningPrefs(),
+    private val arAvailable: Boolean = false
 ) : ViewModel() {
     val scan: StateFlow<ScanUiState> = scans.state
 
-    private val _survey = MutableStateFlow(SurveyUiState())
+    private fun freshSurvey() = SurveyUiState(
+        mode = prefs.mode?.takeIf { it != PositionMode.AR || arAvailable } ?: if (arAvailable) PositionMode.AR else PositionMode.STEPS,
+        arAvailable = arAvailable, showTip = !prefs.tipSeen
+    )
+
+    private val _survey = MutableStateFlow(freshSurvey())
     val survey: StateFlow<SurveyUiState> = _survey.asStateFlow()
 
     val savedSurveys: StateFlow<List<SavedSurvey>> =
@@ -182,7 +196,15 @@ class MapViewModel(
 
     fun setShowValues(v: Boolean) = _survey.update { it.copy(showValues = v) }
 
-    fun newSurvey() { _survey.value = SurveyUiState() }
+    fun newSurvey() { _survey.value = freshSurvey() }
+
+    fun setMode(mode: PositionMode) {
+        if (mode == PositionMode.AR && !arAvailable) return
+        prefs.mode = mode
+        _survey.update { it.copy(mode = mode, message = "") }
+    }
+
+    fun dismissTip() { prefs.tipSeen = true; _survey.update { it.copy(showTip = false) } }
 
     /** Rebuilds the coverage map and its fit from the current readings and walls. */
     private fun SurveyUiState.remodel(): SurveyUiState {
@@ -208,7 +230,7 @@ class MapViewModel(
 
     fun loadSurvey(id: Long) = viewModelScope.launch {
         val sv = surveys.load(id) ?: return@launch
-        _survey.value = SurveyUiState(
+        _survey.value = freshSurvey().copy(
             stage = SurveyStage.MEASURE, widthText = formatMetres(sv.room.widthM), lengthText = formatMetres(sv.room.lengthM),
             room = sv.room, hotspotPos = sv.hotspotPos, hotspotSsid = sv.hotspotSsid, hotspotBssid = sv.hotspotBssid,
             points = sv.points, walls = sv.walls, savedSurveyId = id,
@@ -219,6 +241,6 @@ class MapViewModel(
 
     fun deleteSurvey(id: Long) = viewModelScope.launch {
         surveys.delete(id)
-        if (_survey.value.savedSurveyId == id) _survey.value = SurveyUiState()
+        if (_survey.value.savedSurveyId == id) _survey.value = freshSurvey()
     }
 }

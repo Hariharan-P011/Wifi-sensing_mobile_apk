@@ -51,6 +51,7 @@ import com.example.wifisensemobile.heatmap.WallMaterial
 import com.example.wifisensemobile.heatmap.WallModel
 import kotlin.math.roundToInt
 import com.example.wifisensemobile.model.WifiNetwork
+import com.example.wifisensemobile.positioning.PositionMode
 import com.example.wifisensemobile.data.SavedSurvey
 import com.example.wifisensemobile.data.ScanUiState
 import com.example.wifisensemobile.viewmodel.LAYER_BEST
@@ -164,6 +165,7 @@ private fun HotspotChoice(n: WifiNetwork, selected: Boolean, onClick: () -> Unit
 private fun LazyListScope.measureStep(vm: MapViewModel, s: SurveyUiState) {
     val room = s.room ?: return
     val need = HeatmapModel.MIN_POINTS_FOR_MAP
+    item { PositioningPanel(vm, s) }
     item {
         Panel {
             Text(

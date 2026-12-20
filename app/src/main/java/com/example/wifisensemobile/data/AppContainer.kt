@@ -2,6 +2,8 @@ package com.example.wifisensemobile.data
 
 import android.content.Context
 import com.example.wifisensemobile.database.WifiDatabase
+import com.example.wifisensemobile.positioning.PositioningPrefs
+import com.example.wifisensemobile.positioning.SharedPositioningPrefs
 import com.example.wifisensemobile.scanner.WifiScanner
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -16,4 +18,6 @@ class AppContainer(context: Context) {
 
     val scanRepository by lazy { ScanRepository(appContext, scanner, db.wifiScanDao(), scope) }
     val surveyRepository by lazy { SurveyRepository(db) }
+    val positioningPrefs: PositioningPrefs by lazy { SharedPositioningPrefs(appContext) }
+    val arAvailable = false
 }
