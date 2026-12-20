@@ -1,5 +1,6 @@
 plugins {
     kotlin("jvm")
+    kotlin("plugin.serialization")
 }
 
 // Pure Kotlin: this module has no Android dependency, so analysis code cannot import Android.
@@ -15,5 +16,7 @@ kotlin {
 }
 
 dependencies {
+    // Mesh protocol messages (JSON). api: the app builds on the same types.
+    api("org.jetbrains.kotlinx:kotlinx-serialization-json:1.9.0")
     testImplementation("junit:junit:4.13.2")
 }
