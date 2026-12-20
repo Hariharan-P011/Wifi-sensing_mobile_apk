@@ -1,6 +1,7 @@
 package com.example.wifisensemobile.database
 
 import android.content.Context
+import androidx.room.ColumnInfo
 import androidx.room.Dao
 import androidx.room.Database
 import androidx.room.Entity
@@ -9,6 +10,8 @@ import androidx.room.PrimaryKey
 import androidx.room.Query
 import androidx.room.Room
 import androidx.room.RoomDatabase
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
 import kotlinx.coroutines.flow.Flow
 
 @Entity(tableName = "wifi_scans")
@@ -34,7 +37,8 @@ data class SurveyEntity(
     val hotspotY: Double,
     val hotspotSsid: String,
     val hotspotBssid: String,
-    val createdAt: Long
+    val createdAt: Long,
+    @ColumnInfo(defaultValue = "0") val floor: Int = 0
 )
 
 @Entity(tableName = "survey_points")
@@ -44,7 +48,17 @@ data class SurveyPointEntity(
     val x: Double,
     val y: Double,
     val rssi: Double,
-    val recordedAt: Long
+    val recordedAt: Long,
+    // Added in v3 for later phases; null on rows saved by older versions.
+    val deviceId: String? = null,
+    val sessionId: String? = null,
+    val bssid: String? = null,
+    val band: String? = null,
+    /** "connected" or "scan". */
+    val source: String? = null,
+    @ColumnInfo(defaultValue = "1") val sampleCount: Int = 1,
+    val stdDev: Double? = null,
+    val z: Double? = null
 )
 
 @Dao
@@ -89,14 +103,25 @@ data class PointCount(val surveyId: Long, val count: Int)
 
 @Database(
     entities = [WifiScanEntity::class, SurveyEntity::class, SurveyPointEntity::class],
-    version = 2,
-    exportSchema = false
+    version = 3,
+    exportSchema = true
 )
 abstract class WifiDatabase : RoomDatabase() {
     abstract fun wifiScanDao(): WifiScanDao
     abstract fun surveyDao(): SurveyDao
 
     companion object {
+        val MIGRATION_2_3 = object : Migration(2, 3) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE surveys ADD COLUMN floor INTEGER NOT NULL DEFAULT 0")
+                for (col in listOf("deviceId TEXT", "sessionId TEXT", "bssid TEXT", "band TEXT", "source TEXT"))
+                    db.execSQL("ALTER TABLE survey_points ADD COLUMN $col")
+                db.execSQL("ALTER TABLE survey_points ADD COLUMN sampleCount INTEGER NOT NULL DEFAULT 1")
+                db.execSQL("ALTER TABLE survey_points ADD COLUMN stdDev REAL")
+                db.execSQL("ALTER TABLE survey_points ADD COLUMN z REAL")
+            }
+        }
+
         @Volatile private var instance: WifiDatabase? = null
 
         fun getInstance(context: Context): WifiDatabase =
@@ -105,7 +130,7 @@ abstract class WifiDatabase : RoomDatabase() {
                     context.applicationContext,
                     WifiDatabase::class.java,
                     "wifisense_mobile.db"
-                ).fallbackToDestructiveMigration(true).build().also { instance = it }
+                ).addMigrations(MIGRATION_2_3).build().also { instance = it }
             }
     }
 }
