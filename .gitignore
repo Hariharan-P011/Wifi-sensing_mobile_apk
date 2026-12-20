@@ -11,3 +11,8 @@
 *.apk
 *.aab
 /core/build/
+
+# Local device serials for tools/phone.sh (never commit)
+tools/devices.local
+# Kotlin compiler cache
+.kotlin/
