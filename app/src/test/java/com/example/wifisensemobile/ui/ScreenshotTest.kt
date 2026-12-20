@@ -19,7 +19,14 @@ import com.example.wifisensemobile.data.ScanRepository
 import com.example.wifisensemobile.data.ScanUiState
 import com.example.wifisensemobile.data.SurveyRepository
 import com.example.wifisensemobile.database.WifiDatabase
+import com.example.wifisensemobile.diagnose.ConnectedSnapshot
+import com.example.wifisensemobile.diagnose.Diagnosis
+import com.example.wifisensemobile.diagnose.Finding
+import com.example.wifisensemobile.diagnose.GatewayStats
 import com.example.wifisensemobile.drone.DroneDetector
+import com.example.wifisensemobile.viewmodel.DiagnoseResult
+import com.example.wifisensemobile.viewmodel.DiagnoseUiState
+import com.example.wifisensemobile.viewmodel.HistoryItem
 import com.example.wifisensemobile.heatmap.Point2
 import com.example.wifisensemobile.heatmap.Room as RoomSize
 import com.example.wifisensemobile.heatmap.ApReading
@@ -95,8 +102,19 @@ class ScreenshotTest {
         rule.onRoot().captureRoboImage("screenshots/$name-${if (dark) "dark" else "light"}.png")
     }
 
-    @Test fun diagnoseLight() = shot("diagnose", false) { DiagnoseScreen() }
-    @Test fun diagnoseDark() = shot("diagnose", true) { DiagnoseScreen() }
+    // Diagnose after a run at a weak spot on 2.4 GHz with a stronger 5 GHz AP of the same network nearby.
+    private val diagLink = ConnectedSnapshot("HomeNet", "aa:bb:cc:00:00:01", -76, 2437, 24, 24, 36)
+    private val diagGateway = GatewayStats.of("ICMP ping", 10, listOf(18.0, 42.0, 25.0, 90.0, 30.0, 22.0, 61.0, 35.0))
+    private val diagFindings = Diagnosis.analyze(diagLink, networks + net("HomeNet", "aa:bb:cc:00:00:09", -58, 5200, 40), diagGateway, true)
+    private val diagResult = DiagnoseResult(0L, "kitchen", diagLink, 62, diagGateway, true, diagFindings,
+        listOf("Connected signal: median of 5 samples", "Router ICMP ping: 10 tries", "Channel load from the latest scan (5 networks)", "Internet check: Android's own validation state (no traffic sent)"))
+    private val diagHistory = listOf(
+        HistoryItem(2, 1_700_000_000_000, "bedroom", "HomeNet", "Weak signal (-78 dBm)", emptyList()),
+        HistoryItem(1, 1_699_900_000_000, "", "HomeNet", "No Wi-Fi problem found at this spot", listOf(Finding(0, "No Wi-Fi problem found at this spot", "", "")))
+    )
+
+    @Test fun diagnoseLight() = shot("diagnose", false) { DiagnoseScreen(DiagnoseUiState(label = "kitchen", result = diagResult), diagHistory, {}, {}, {}) }
+    @Test fun diagnoseDark() = shot("diagnose", true) { DiagnoseScreen(DiagnoseUiState(label = "kitchen", result = diagResult), diagHistory, {}, {}, {}) }
 
     @Test fun networksLight() = shot("networks", false) { NetworksScreen(scan, {}, {}, {}) }
     @Test fun networksDark() = shot("networks", true) { NetworksScreen(scan, {}, {}, {}) }

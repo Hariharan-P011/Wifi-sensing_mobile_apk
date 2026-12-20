@@ -26,6 +26,7 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
+import com.example.wifisensemobile.viewmodel.DiagnoseViewModel
 import com.example.wifisensemobile.viewmodel.DroneViewModel
 import com.example.wifisensemobile.viewmodel.MapViewModel
 import com.example.wifisensemobile.viewmodel.MeshViewModel
@@ -76,7 +77,12 @@ fun WifiSenseApp(factory: androidx.lifecycle.ViewModelProvider.Factory, onScan: 
     ) { padding ->
         Surface(Modifier.fillMaxSize().padding(padding), color = MaterialTheme.colorScheme.background) {
             NavHost(nav, startDestination = Destination.Networks.route) {
-                composable(Destination.Diagnose.route) { DiagnoseScreen() }
+                composable(Destination.Diagnose.route) {
+                    val vm: DiagnoseViewModel = viewModel(factory = factory)
+                    val state by vm.state.collectAsStateWithLifecycle()
+                    val history by vm.history.collectAsStateWithLifecycle()
+                    DiagnoseScreen(state, history, vm::setLabel, { onScan(); vm.run() }, vm::delete)     // onScan asks for the permissions on first use
+                }
                 composable(Destination.Map.route) {
                     val vm: MapViewModel = viewModel(factory = factory)
                     val scan by vm.scan.collectAsStateWithLifecycle()

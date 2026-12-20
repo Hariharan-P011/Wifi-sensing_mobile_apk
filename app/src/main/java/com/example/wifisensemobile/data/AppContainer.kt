@@ -2,6 +2,8 @@ package com.example.wifisensemobile.data
 
 import android.content.Context
 import com.example.wifisensemobile.database.WifiDatabase
+import com.example.wifisensemobile.diagnose.AndroidGatewayProbe
+import com.example.wifisensemobile.diagnose.GatewayProbe
 import com.example.wifisensemobile.positioning.AndroidMotionSensors
 import com.example.wifisensemobile.positioning.ArSupport
 import com.example.wifisensemobile.positioning.MotionSensors
@@ -25,6 +27,8 @@ class AppContainer(context: Context) {
 
     val scanRepository by lazy { ScanRepository(appContext, scanner, db.wifiScanDao(), scope) }
     val surveyRepository by lazy { SurveyRepository(db) }
+    val diagnosisDao by lazy { db.diagnosisDao() }
+    val gatewayProbe: GatewayProbe by lazy { AndroidGatewayProbe(scanner) }
     val positioningPrefs: PositioningPrefs by lazy { SharedPositioningPrefs(appContext) }
     val motionSensors: MotionSensors by lazy { AndroidMotionSensors(appContext) }
     val backdropFiles: BackdropFiles by lazy { PrivateBackdropFiles(appContext) }

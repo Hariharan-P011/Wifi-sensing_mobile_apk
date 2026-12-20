@@ -9,6 +9,7 @@ import com.example.wifisensemobile.congestion.CongestionAnalyzer
 import com.example.wifisensemobile.congestion.NetworkRank
 import com.example.wifisensemobile.database.WifiScanDao
 import com.example.wifisensemobile.database.WifiScanEntity
+import com.example.wifisensemobile.diagnose.ConnectedSnapshot
 import com.example.wifisensemobile.drone.DroneDetector
 import com.example.wifisensemobile.drone.DroneFinding
 import com.example.wifisensemobile.heatmap.ApReading
@@ -35,6 +36,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import kotlin.math.roundToInt
 
 /** What the Networks, Drone and Settings screens show. */
 data class ScanUiState(
@@ -210,6 +212,28 @@ class ScanRepository(
         }
         return HotspotReading(SurveyPoint(0.0, 0.0, hit.rssi.toDouble(), null, 1, "scan", hit.bssid, hit.band.label, aps), note)
     }
+
+    /**
+     * Diagnose: the connected link with its RSSI as the median of 5 samples (as a survey reading), plus the latest scan
+     * results. Null when the phone is not connected or the permission is missing.
+     */
+    suspend fun connectedSnapshot(): ConnectedSnapshot? {
+        val first = scanner.connectedAp() ?: return null
+        val rssi = ArrayList<Double>()
+        repeat(ReadingStatistics.DEFAULT_SAMPLES) {
+            scanner.connectedAp()?.takeIf { c -> c.bssid.equals(first.bssid, true) }?.let { c -> rssi += c.rssi.toDouble() }
+            delay(ReadingStatistics.SAMPLE_INTERVAL_MS)
+        }
+        val last = scanner.connectedAp()?.takeIf { it.bssid.equals(first.bssid, true) } ?: first
+        return ConnectedSnapshot(
+            last.ssid, last.bssid, ReadingStatistics.median(rssi.ifEmpty { listOf(first.rssi.toDouble()) }).roundToInt(),
+            last.frequencyMhz.takeIf { it > 0 } ?: scanner.readLatestResults().firstOrNull { it.bssid.equals(first.bssid, true) }?.frequencyMhz ?: 0,
+            last.linkMbps, last.txMbps, last.rxMbps
+        )
+    }
+
+    fun latestNetworks(): List<WifiNetwork> = scanner.readLatestResults()
+    fun internetValidated(): Boolean? = scanner.internetValidated()
 
     private companion object {
         const val AUTO_SCAN_MS = 30_000L   // Android allows ~4 foreground scans / 2 min
