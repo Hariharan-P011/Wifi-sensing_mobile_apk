@@ -23,6 +23,8 @@ import com.example.wifisensemobile.drone.DroneDetector
 import com.example.wifisensemobile.heatmap.Point2
 import com.example.wifisensemobile.heatmap.Room as RoomSize
 import com.example.wifisensemobile.heatmap.SurveyPoint
+import com.example.wifisensemobile.heatmap.Wall
+import com.example.wifisensemobile.heatmap.WallMaterial
 import com.example.wifisensemobile.model.Band
 import com.example.wifisensemobile.model.WifiNetwork
 import com.example.wifisensemobile.scanner.WifiScanner
@@ -125,7 +127,8 @@ class ScreenshotTest {
             val d = maxOf(0.5, Point2(x, y).distanceTo(hotspot))
             SurveyPoint(x, y, -35.0 - 25.0 * Math.log10(d), stdDev = if (x > 5.3) 6.0 else 1.5, sampleCount = 6)
         }
-        val id = runBlocking { surveys.save(null, RoomSize(6.0, 4.0), hotspot, "HomeNet", "aa:bb:cc:00:00:01", points) }
+        val walls = listOf(Wall(2.0, 0.0, 2.0, 2.6, WallMaterial.DRYWALL), Wall(4.2, 1.2, 4.2, 4.0, WallMaterial.BRICK))
+        val id = runBlocking { surveys.save(null, RoomSize(6.0, 4.0), hotspot, "HomeNet", "aa:bb:cc:00:00:01", points, walls) }
         runBlocking { db.surveyDao().rename(id, "Living room") } // default name has the clock time in it
         return MapViewModel(scans, surveys).also { vm ->
             vm.loadSurvey(id)

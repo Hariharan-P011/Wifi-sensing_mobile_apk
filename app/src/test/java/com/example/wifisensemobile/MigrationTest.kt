@@ -4,6 +4,7 @@ import android.content.Context
 import android.database.sqlite.SQLiteDatabase
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
+import com.example.wifisensemobile.database.SurveyWallEntity
 import com.example.wifisensemobile.database.WifiDatabase
 import kotlinx.coroutines.runBlocking
 import org.json.JSONObject
@@ -18,7 +19,7 @@ import java.io.File
 
 /**
  * Builds a real v2 database from the exported schema (app/schemas/.../2.json), fills it with a
- * survey, then opens it with the production v3 Room database. Room validates the migrated
+ * survey, then opens it with the production (latest) Room database. Room validates the migrated
  * schema against the entities on open, so a wrong migration fails here.
  * (MigrationTestHelper is not used: in Room 2.8.3 it fails under Robolectric with a db-name mismatch.)
  */
@@ -26,7 +27,7 @@ import java.io.File
 @Config(sdk = [34])
 class MigrationTest {
     @Test
-    fun v2SurveySurvivesMigrationToV3() {
+    fun v2SurveySurvivesMigrationToLatest() {
         val ctx = ApplicationProvider.getApplicationContext<Context>()
         val dbFile = ctx.getDatabasePath(DB)
         dbFile.parentFile!!.mkdirs()
@@ -48,7 +49,7 @@ class MigrationTest {
         }
 
         val db = Room.databaseBuilder(ctx, WifiDatabase::class.java, DB)
-            .addMigrations(WifiDatabase.MIGRATION_2_3)
+            .addMigrations(WifiDatabase.MIGRATION_2_3, WifiDatabase.MIGRATION_3_4)
             .allowMainThreadQueries()
             .build()
         try {
@@ -65,6 +66,10 @@ class MigrationTest {
                 assertNull(pts[0].deviceId)
                 assertNull(pts[0].stdDev)
                 assertNull(pts[0].source)
+                // v4: the walls table exists and is empty for old surveys; new walls can be stored
+                assertEquals(0, dao.walls(1).size)
+                dao.insertWalls(listOf(SurveyWallEntity(surveyId = 1, x1 = 0.0, y1 = 1.0, x2 = 2.0, y2 = 1.0, material = "BRICK")))
+                assertEquals("BRICK", dao.walls(1).single().material)
             }
         } finally {
             db.close()

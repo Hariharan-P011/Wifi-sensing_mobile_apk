@@ -23,6 +23,7 @@ import com.example.wifisensemobile.heatmap.Point2
 import com.example.wifisensemobile.heatmap.ReadingStatistics
 import com.example.wifisensemobile.heatmap.Room
 import com.example.wifisensemobile.heatmap.SurveyPoint
+import com.example.wifisensemobile.heatmap.Wall
 
 /**
  * Top-down plan of the room. Draws the heat grid (when there is one), the hotspot, the readings
@@ -36,6 +37,10 @@ fun RoomCanvas(
     grid: HeatGrid?,
     showValues: Boolean,
     onTap: (Point2) -> Unit,
+    walls: List<Wall> = emptyList(),
+    wallLabels: List<String> = emptyList(),
+    draftStart: Point2? = null,
+    draftEnd: Point2? = null,
     modifier: Modifier = Modifier
 ) {
     val measurer = rememberTextMeasurer()
@@ -88,6 +93,16 @@ fun RoomCanvas(
             points.forEach {
                 drawLine(Color(0xAAFFFFFF), h, px(it.pos), 2f, pathEffect = PathEffect.dashPathEffect(floatArrayOf(10f, 10f)))
             }
+        }
+        val wallColor = Color(0xFFFF8A3D)
+        walls.forEachIndexed { i, w ->
+            drawLine(wallColor, px(w.a), px(w.b), 7f)
+            val mid = Offset((px(w.a).x + px(w.b).x) / 2f, (px(w.a).y + px(w.b).y) / 2f)
+            drawText(measurer, wallLabels.getOrNull(i) ?: w.material.label, Offset(mid.x + 6f, mid.y + 4f), label.copy(color = wallColor))
+        }
+        if (draftStart != null) {
+            drawCircle(wallColor, 8f, px(draftStart))
+            if (draftEnd != null) drawLine(wallColor, px(draftStart), px(draftEnd), 5f, pathEffect = PathEffect.dashPathEffect(floatArrayOf(12f, 8f)))
         }
         points.forEach {
             val o = px(it.pos)

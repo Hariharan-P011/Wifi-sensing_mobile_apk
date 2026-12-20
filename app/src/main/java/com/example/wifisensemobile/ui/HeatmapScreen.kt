@@ -4,6 +4,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -39,6 +41,7 @@ import com.example.wifisensemobile.heatmap.CoverageVerdict
 import com.example.wifisensemobile.heatmap.HeatColors
 import com.example.wifisensemobile.heatmap.HeatmapModel
 import com.example.wifisensemobile.heatmap.Room
+import com.example.wifisensemobile.heatmap.WallMaterial
 import com.example.wifisensemobile.model.WifiNetwork
 import com.example.wifisensemobile.data.SavedSurvey
 import com.example.wifisensemobile.data.ScanUiState
@@ -147,6 +150,7 @@ private fun HotspotChoice(n: WifiNetwork, selected: Boolean, onClick: () -> Unit
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 private fun LazyListScope.measureStep(vm: MapViewModel, s: SurveyUiState) {
     val room = s.room ?: return
     val need = HeatmapModel.MIN_POINTS_FOR_MAP
@@ -159,18 +163,20 @@ private fun LazyListScope.measureStep(vm: MapViewModel, s: SurveyUiState) {
             if (s.measuring) LinearProgressIndicator(Modifier.fillMaxWidth())
             if (s.message.isNotBlank()) Text(s.message, style = MaterialTheme.typography.bodySmall, color = Teal)
             Box {
-                RoomCanvas(room, s.hotspotPos, s.points, s.grid, s.showValues, onTap = vm::measureAt)
+                RoomCanvas(room, s.hotspotPos, s.points, s.grid, s.showValues, onTap = vm::tapPlan,
+                    walls = s.walls, draftStart = s.wallStart, draftEnd = s.wallEnd)
             }
             if (s.grid != null) Legend() else Hint("Tap $need different spots (near, middle and far from the hotspot works best) and the full-room map is drawn.")
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Checkbox(checked = s.showValues, onCheckedChange = vm::setShowValues)
                 Text("Show values")
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedButton(onClick = vm::deleteLast, enabled = s.points.isNotEmpty() && !s.measuring) { Text("Delete last") }
                 OutlinedButton(onClick = vm::resetWalk, enabled = s.points.isNotEmpty() && !s.measuring) { Text("Reset walk") }
                 OutlinedButton(onClick = { vm.backTo(SurveyStage.HOTSPOT) }) { Text("Move hotspot") }
             }
+            WallControls(vm, s)
         }
     }
     val grid = s.grid
@@ -182,6 +188,23 @@ private fun LazyListScope.measureStep(vm: MapViewModel, s: SurveyUiState) {
         OutlinedButton(onClick = vm::newSurvey, modifier = Modifier.fillMaxWidth()) { Text("New survey (different room)") }
         Hint("Readings are saved automatically and listed under Saved surveys on the first step.")
     }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun WallControls(vm: MapViewModel, s: SurveyUiState) {
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        if (s.wallMode) Button(onClick = vm::toggleWallMode) { Text("Done with walls") }
+        else OutlinedButton(onClick = vm::toggleWallMode) { Text("Add wall") }
+        OutlinedButton(onClick = vm::deleteLastWall, enabled = s.walls.isNotEmpty()) { Text("Delete last wall") }
+    }
+    if (s.wallMode && s.wallEnd != null) {
+        Hint("Material of this wall:")
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            WallMaterial.entries.forEach { m -> OutlinedButton(onClick = { vm.addWall(m) }) { Text("${m.label} (~${m.priorDb.toInt()} dB)") } }
+            TextButton(onClick = vm::cancelWall) { Text("Cancel") }
+        }
+    } else if (s.wallMode) Hint("Wall mode: tap two points on the plan to draw a wall. Readings are paused.")
 }
 
 @Composable

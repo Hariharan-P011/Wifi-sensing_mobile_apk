@@ -61,6 +61,18 @@ data class SurveyPointEntity(
     val z: Double? = null
 )
 
+/** A wall drawn in the survey, in room metres. [material] is a WallMaterial name. */
+@Entity(tableName = "survey_walls")
+data class SurveyWallEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val surveyId: Long,
+    val x1: Double,
+    val y1: Double,
+    val x2: Double,
+    val y2: Double,
+    val material: String
+)
+
 @Dao
 interface WifiScanDao {
     @Insert suspend fun insertAll(rows: List<WifiScanEntity>)
@@ -92,6 +104,14 @@ interface SurveyDao {
     @Query("SELECT surveyId, COUNT(*) AS count FROM survey_points GROUP BY surveyId")
     fun observePointCounts(): Flow<List<PointCount>>
 
+    @Insert suspend fun insertWalls(walls: List<SurveyWallEntity>)
+
+    @Query("SELECT * FROM survey_walls WHERE surveyId = :id ORDER BY id")
+    suspend fun walls(id: Long): List<SurveyWallEntity>
+
+    @Query("DELETE FROM survey_walls WHERE surveyId = :id")
+    suspend fun deleteWalls(id: Long)
+
     @Query("DELETE FROM survey_points WHERE surveyId = :id")
     suspend fun deletePoints(id: Long)
 
@@ -102,8 +122,8 @@ interface SurveyDao {
 data class PointCount(val surveyId: Long, val count: Int)
 
 @Database(
-    entities = [WifiScanEntity::class, SurveyEntity::class, SurveyPointEntity::class],
-    version = 3,
+    entities = [WifiScanEntity::class, SurveyEntity::class, SurveyPointEntity::class, SurveyWallEntity::class],
+    version = 4,
     exportSchema = true
 )
 abstract class WifiDatabase : RoomDatabase() {
@@ -122,6 +142,16 @@ abstract class WifiDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_3_4 = object : Migration(3, 4) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `survey_walls` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
+                        "`surveyId` INTEGER NOT NULL, `x1` REAL NOT NULL, `y1` REAL NOT NULL, `x2` REAL NOT NULL, " +
+                        "`y2` REAL NOT NULL, `material` TEXT NOT NULL)"
+                )
+            }
+        }
+
         @Volatile private var instance: WifiDatabase? = null
 
         fun getInstance(context: Context): WifiDatabase =
@@ -130,7 +160,7 @@ abstract class WifiDatabase : RoomDatabase() {
                     context.applicationContext,
                     WifiDatabase::class.java,
                     "wifisense_mobile.db"
-                ).addMigrations(MIGRATION_2_3).build().also { instance = it }
+                ).addMigrations(MIGRATION_2_3, MIGRATION_3_4).build().also { instance = it }
             }
     }
 }

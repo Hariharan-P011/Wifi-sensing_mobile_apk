@@ -12,6 +12,8 @@ import com.example.wifisensemobile.heatmap.HeatmapModel
 import com.example.wifisensemobile.heatmap.Point2
 import com.example.wifisensemobile.heatmap.Room
 import com.example.wifisensemobile.heatmap.SurveyPoint
+import com.example.wifisensemobile.heatmap.Wall
+import com.example.wifisensemobile.heatmap.WallMaterial
 import com.example.wifisensemobile.model.WifiNetwork
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -37,7 +39,12 @@ data class SurveyUiState(
     val savedSurveyId: Long? = null,
     val showValues: Boolean = true,
     val grid: HeatGrid? = null,
-    val fieldError: String? = null
+    val fieldError: String? = null,
+    val walls: List<Wall> = emptyList(),
+    /** Add-wall mode: two taps on the plan, then a material. */
+    val wallMode: Boolean = false,
+    val wallStart: Point2? = null,
+    val wallEnd: Point2? = null
 )
 
 /** The Map tab: room survey wizard, measuring, and saved surveys. */
@@ -85,6 +92,39 @@ class MapViewModel(
     }
 
     fun backTo(stage: SurveyStage) = _survey.update { it.copy(stage = stage, message = "") }
+
+    // ---------------------------------------------------------------- walls
+
+    /** A tap on the plan: a wall corner in add-wall mode, otherwise a reading. */
+    fun tapPlan(pos: Point2) {
+        val s = _survey.value
+        if (!s.wallMode) { measureAt(pos); return }
+        _survey.update {
+            if (it.wallStart == null || it.wallEnd != null) it.copy(wallStart = pos, wallEnd = null, message = "Tap the other end of the wall.")
+            else it.copy(wallEnd = pos, message = "Pick the wall material.")
+        }
+    }
+
+    fun toggleWallMode() = _survey.update {
+        it.copy(wallMode = !it.wallMode, wallStart = null, wallEnd = null,
+            message = if (!it.wallMode) "Tap one end of the wall on the plan." else "")
+    }
+
+    fun addWall(material: WallMaterial) {
+        val s = _survey.value
+        val a = s.wallStart ?: return
+        val b = s.wallEnd ?: return
+        val walls = s.walls + Wall(a.x, a.y, b.x, b.y, material)
+        _survey.update { it.copy(walls = walls, wallStart = null, wallEnd = null, message = "Wall added. Tap to add another, or press Done.") }
+        viewModelScope.launch { persist() }
+    }
+
+    fun cancelWall() = _survey.update { it.copy(wallStart = null, wallEnd = null, message = "") }
+
+    fun deleteLastWall() {
+        _survey.update { it.copy(walls = it.walls.dropLast(1), message = "Removed the last wall.") }
+        viewModelScope.launch { persist() }
+    }
 
     // ---------------------------------------------------------------- measuring
 
@@ -139,7 +179,7 @@ class MapViewModel(
         val s = _survey.value
         val room = s.room ?: return
         val hs = s.hotspotPos ?: return
-        val id = surveys.save(s.savedSurveyId, room, hs, s.hotspotSsid, s.hotspotBssid, s.points)
+        val id = surveys.save(s.savedSurveyId, room, hs, s.hotspotSsid, s.hotspotBssid, s.points, s.walls)
         if (s.savedSurveyId == null) _survey.update { it.copy(savedSurveyId = id) }
     }
 
@@ -148,7 +188,7 @@ class MapViewModel(
         _survey.value = SurveyUiState(
             stage = SurveyStage.MEASURE, widthText = formatMetres(sv.room.widthM), lengthText = formatMetres(sv.room.lengthM),
             room = sv.room, hotspotPos = sv.hotspotPos, hotspotSsid = sv.hotspotSsid, hotspotBssid = sv.hotspotBssid,
-            points = sv.points, savedSurveyId = id,
+            points = sv.points, walls = sv.walls, savedSurveyId = id,
             grid = if (sv.points.size >= HeatmapModel.MIN_POINTS_FOR_MAP) HeatmapModel.grid(sv.room, sv.hotspotPos, sv.points) else null,
             message = "Loaded ${sv.name}. Tap the plan to add more readings."
         )
