@@ -15,11 +15,11 @@ export JAVA_HOME=C:/dev/jdk-21 GRADLE_USER_HOME=C:/dev/gradle-home ANDROID_HOME=
 | Lint | `./gradlew.bat lintDebug` |
 
 ## Modules
-- `:core` is pure Kotlin (no Android): model, congestion, heatmap, drone, signal. It cannot import Android, so it stays JVM-testable.
+- `:core` is pure Kotlin (no Android): model, congestion, heatmap, drone, signal, positioning, plan (floor plan, editor state machine, guidance). It cannot import Android, so it stays JVM-testable.
 - `:app` is Android: scanner, Room database, repositories (`data/`), one ViewModel per feature (`viewmodel/`), Compose UI (`ui/`). Dependencies are wired by hand in `data/AppContainer.kt`.
 
 ## Screenshot tests (Roborazzi)
-`app/src/test/.../ui/ScreenshotTest.kt` renders Diagnose, Map, Networks, Settings and Drone watch, light and dark, from fake state. Images live in `app/screenshots/` and are committed so UI changes show up in review.
+`ScreenshotTest`, `PositioningScreenshotTest` and `PlanScreenshotTest` (in `app/src/test/.../ui/`) render Diagnose, Networks, Settings, Drone watch, the guided survey steps (plan, hotspot, measure, results), the plan editor and the photo backdrop, light and dark, from fake state. Images live in `app/screenshots/` and are committed so UI changes show up in review.
 | Do | Command |
 |-|-|
 | Re-record the images (after an intended UI change) | `./gradlew.bat recordRoborazziDebug` |

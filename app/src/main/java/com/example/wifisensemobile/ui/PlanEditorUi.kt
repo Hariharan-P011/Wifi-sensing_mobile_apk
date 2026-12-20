@@ -42,6 +42,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
@@ -131,7 +132,7 @@ fun PlanEditorPanel(state: EditorState, onEdit: ((EditorState) -> EditorState) -
     val xfNow = rememberUpdatedState(xf)
     val tolPx = with(density) { 24.dp.toPx() }
     Canvas(
-        modifier.fillMaxWidth().height(340.dp)
+        modifier.fillMaxWidth().height(340.dp).clipToBounds()      // zoomed drawing must not spill over the controls
             .semantics { contentDescription = "Floor plan editor. ${state.plan.rooms.size} room(s), ${state.plan.derivedWalls().size} wall segment(s)." }
             .onSizeChanged { canvasSize = it }
             .pointerInput(Unit) {
@@ -198,6 +199,10 @@ fun PlanEditorPanel(state: EditorState, onEdit: ((EditorState) -> EditorState) -
         }
     }
     Hint(editorHint(state))
+    if (state.draft.isNotEmpty() && state.tool != PlanTool.SCALE) Row(horizontalArrangement = Arrangement.spacedBy(Dimens.s)) {
+        if (state.canClose) OutlinedButton(onClick = { onEdit { it.close() } }) { Text("Close shape") }
+        OutlinedButton(onClick = { onEdit { it.cancelDraft() } }) { Text("Cancel drawing") }
+    }
 }
 
 private fun editorHint(s: EditorState): String {

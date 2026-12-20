@@ -28,4 +28,11 @@ Emulators cannot scan real Wi-Fi, so these can only be confirmed on hardware. Ti
 | 22 | P2 Steps: path error at 3+ intermediate tape marks after a walk with a turn, target under about 1 m; compare with and without a waypoint in the middle | pending |
 | 23 | P2 Steps: stopping for about 1.5 s takes one reading automatically; it lands on the corrected path when the next waypoint is confirmed; no repeat while still | pending |
 | 24 | P2 Steps: Activity recognition requested on first I'm here (Android 10+), reason shown; denying keeps Taps working; a phone without a step detector falls back to accelerometer peaks | pending |
+| 25 | P3 editor: pinch-zoom and two-finger pan feel smooth on a phone; a corner can be grabbed and dragged accurately at several zoom levels; zoom buttons and Fit work | pending |
+| 26 | P3 photo picker: Choose photo opens the system picker without any storage permission prompt; the photo appears under the plan; rotated phone photos come out upright | pending |
+| 27 | P3 backdrop scale: photograph a floor plan or a tape-measured room, set the scale with two taps and the real distance, then check a third known distance on the plan is within about 3% | pending |
+| 28 | P3 backdrop privacy: after picking a photo, files are only under the app's private folder (`run-as` is blocked, so check that the photo is absent from a backup/transfer and from the gallery); Remove deletes it | pending |
+| 29 | P3 flow on a real phone: draw 2 rooms, a door and a cabinet, survey with Steps or AR, see Results; "Stand here next" and the one-sided wall prompt make sense on a real walk | pending |
+| 30 | P3 saved plans: New survey on this plan copies the rooms, door and photo; deleting the old survey keeps the new one's photo | pending |
+| 31 | P3 theme: no white flash starting the app in dark mode; adaptive icon looks right in the launcher (round, squircle, themed) | pending |
 
