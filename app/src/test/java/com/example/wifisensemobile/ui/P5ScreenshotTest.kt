@@ -92,4 +92,15 @@ class P5ScreenshotTest {
         )
         shot("networks-details", dark) { NetworksScreen(scan, {}, {}, {}) }
     }
+
+    /** Regression: the uncertainty-based "next" spot often sits in a corner; its label used to crash the canvas there. */
+    @Test fun nextSpotLabelAtTheCanvasEdgeDoesNotCrash() {
+        rule.setContent {
+            WifiSenseTheme(dark = false, dynamic = false) {
+                com.example.wifisensemobile.ui.RoomCanvas(com.example.wifisensemobile.heatmap.Room(6.0, 4.0), null, emptyList(), null, false, {},
+                    overlay = PlanOverlay(suggestion = com.example.wifisensemobile.heatmap.Point2(5.95, 3.95)))
+            }
+        }
+        rule.onRoot().captureRoboImage("screenshots/next-spot-at-edge-light.png")          // the capture draws it; a plain test run does not
+    }
 }

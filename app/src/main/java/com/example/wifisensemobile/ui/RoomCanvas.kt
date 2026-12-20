@@ -151,7 +151,8 @@ fun RoomCanvas(
         overlay.suggestion?.let {
             val c = px(it)
             drawCircle(Color(0xFF4ADE80), 20f, c, style = Stroke(5f, pathEffect = PathEffect.dashPathEffect(floatArrayOf(10f, 8f))))
-            drawText(measurer, "next", Offset(c.x - 14f, c.y + 24f), label.copy(color = Color(0xFF4ADE80)))
+            val tl = measurer.measure("next", label.copy(color = Color(0xFF4ADE80)), softWrap = false)      // unconstrained and clamped: the spot can sit on the canvas edge
+            drawText(tl, topLeft = Offset((c.x - 14f).coerceIn(0f, (size.width - tl.size.width).coerceAtLeast(0f)), (c.y + 24f).coerceIn(0f, (size.height - tl.size.height).coerceAtLeast(0f))))
         }
         overlay.targets.forEach {
             val c = px(it.pos)
