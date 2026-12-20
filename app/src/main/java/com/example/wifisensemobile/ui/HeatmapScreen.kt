@@ -175,6 +175,7 @@ private fun LazyListScope.measureStep(vm: MapViewModel, s: SurveyUiState) {
             if (s.measuring) LinearProgressIndicator(Modifier.fillMaxWidth())
             if (s.message.isNotBlank()) Text(s.message, style = MaterialTheme.typography.bodySmall, color = Teal)
             LayerView(vm, s, room, need)
+            ModeControls(vm, s)
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Checkbox(checked = s.showValues, onCheckedChange = vm::setShowValues)
                 Text("Show values")
@@ -272,7 +273,7 @@ private fun LayerView(vm: MapViewModel, s: SurveyUiState, room: Room, need: Int)
         }
     }
     RoomCanvas(room, s.hotspotPos, s.points, grid, s.showValues, onTap = vm::tapPlan,
-        walls = s.walls, wallLabels = wallLabels(s), draftStart = s.wallStart, draftEnd = s.wallEnd,
+        walls = s.walls, wallLabels = wallLabels(s), draftStart = s.wallStart, draftEnd = s.wallEnd, overlay = overlayOf(s),
         cellColor = if (showBest) { c, r ->
             val g = best!!.grid
             lerp(Color(0xFF0B1A24), apPalette[best.apAt(c, r) % apPalette.size], (0.3f + 0.7f * ((g.at(c, r) + 90.0) / 50.0).coerceIn(0.0, 1.0)).toFloat())

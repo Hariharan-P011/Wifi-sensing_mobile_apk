@@ -19,7 +19,14 @@ import com.example.wifisensemobile.heatmap.WallFit
 import com.example.wifisensemobile.heatmap.WallModel
 import com.example.wifisensemobile.heatmap.WallMaterial
 import com.example.wifisensemobile.model.WifiNetwork
+import android.os.SystemClock
 import com.example.wifisensemobile.positioning.MemoryPositioningPrefs
+import com.example.wifisensemobile.positioning.MotionEvent
+import com.example.wifisensemobile.positioning.MotionSensors
+import com.example.wifisensemobile.positioning.NoMotionSensors
+import com.example.wifisensemobile.positioning.StepSample
+import com.example.wifisensemobile.positioning.StepWalk
+import com.example.wifisensemobile.positioning.Waypoint
 import com.example.wifisensemobile.positioning.PositionMode
 import com.example.wifisensemobile.positioning.PositioningPrefs
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -34,6 +41,20 @@ const val LAYER_HOTSPOT = "hotspot"
 const val LAYER_BEST = "best"
 
 enum class SurveyStage { ROOM, HOTSPOT, MEASURE }
+
+/** Steps mode, as drawn: the paths and counters of the current walk. */
+data class StepsUiState(
+    val walking: Boolean = false,
+    /** Tapped on the plan, not yet confirmed with "I'm here". */
+    val pending: Point2? = null,
+    val rawPath: List<Point2> = emptyList(),
+    val correctedPath: List<Point2> = emptyList(),
+    /** Raw dead reckoning since the last waypoint; its last point is where the app thinks you are. */
+    val livePath: List<Point2> = emptyList(),
+    val steps: Int = 0,
+    val waitingReadings: Int = 0,
+    val stepLengthM: Double = StepWalk.DEFAULT_STEP_M
+)
 
 data class SurveyUiState(
     val stage: SurveyStage = SurveyStage.ROOM,
@@ -64,7 +85,8 @@ data class SurveyUiState(
     val mode: PositionMode = PositionMode.TAPS,
     val arAvailable: Boolean = false,
     /** The "hold the phone the same way" tip, shown until dismissed once. */
-    val showTip: Boolean = false
+    val showTip: Boolean = false,
+    val stepsUi: StepsUiState = StepsUiState()
 )
 
 /** The Map tab: room survey wizard, measuring, and saved surveys. */
@@ -72,7 +94,9 @@ class MapViewModel(
     private val scans: ScanRepository,
     private val surveys: SurveyRepository,
     private val prefs: PositioningPrefs = MemoryPositioningPrefs(),
-    private val arAvailable: Boolean = false
+    private val arAvailable: Boolean = false,
+    private val sensors: MotionSensors = NoMotionSensors,
+    private val clock: () -> Long = SystemClock::elapsedRealtime
 ) : ViewModel() {
     val scan: StateFlow<ScanUiState> = scans.state
 
@@ -118,14 +142,17 @@ class MapViewModel(
             message = "Stand somewhere in the room and tap that spot on the plan.") }
     }
 
-    fun backTo(stage: SurveyStage) = _survey.update { it.copy(stage = stage, message = "") }
+    fun backTo(stage: SurveyStage) { stopWalk(); _survey.update { it.copy(stage = stage, message = "") } }
 
     // ---------------------------------------------------------------- walls
 
     /** A tap on the plan: a wall corner in add-wall mode, otherwise a reading. */
     fun tapPlan(pos: Point2) {
         val s = _survey.value
-        if (!s.wallMode) { measureAt(pos); return }
+        if (!s.wallMode) {
+            if (s.mode == PositionMode.STEPS) _survey.update { it.copy(stepsUi = it.stepsUi.copy(pending = pos)) } else measureAt(pos)
+            return
+        }
         _survey.update {
             if (it.wallStart == null || it.wallEnd != null) it.copy(wallStart = pos, wallEnd = null, message = "Tap the other end of the wall.")
             else it.copy(wallEnd = pos, message = "Pick the wall material.")
@@ -180,6 +207,79 @@ class MapViewModel(
         }
     }
 
+    // ---------------------------------------------------------------- steps mode
+
+    private var walk: StepWalk<SurveyPoint>? = null
+
+    private fun publishWalk(pending: Point2? = _survey.value.stepsUi.pending) {
+        val w = walk
+        _survey.update {
+            it.copy(stepsUi = if (w == null) StepsUiState(pending = pending) else StepsUiState(
+                walking = true, pending = pending, rawPath = w.rawPath.toList(), correctedPath = w.correctedPath.toList(),
+                livePath = w.livePath(), steps = w.stepCount, waitingReadings = w.pendingCount, stepLengthM = w.stepLengthM))
+        }
+    }
+
+    /** "I'm here" at the tapped spot: the first one starts the walk, later ones close a segment and place its readings. */
+    fun confirmWaypoint() {
+        val s = _survey.value
+        val at = s.stepsUi.pending ?: run { _survey.update { it.copy(message = "Tap the plan where you are standing first.") }; return }
+        if (s.measuring) return
+        val w = walk
+        val now = clock()
+        if (w == null) {
+            if (!sensors.available) { _survey.update { it.copy(message = "This phone has no motion sensors for Steps mode. Use Taps.") }; return }
+            walk = StepWalk(Waypoint(at, now))
+            sensors.start(::onMotion)
+            _survey.update { it.copy(message = "Walk to the next spot. Stop and wait a moment at each place you want a reading.") }
+            publishWalk(null)
+            return
+        }
+        val placed = w.close(Waypoint(at, now))
+        val pts = placed.map { it.item.copy(x = it.pos.x, y = it.pos.y) }
+        _survey.update {
+            it.copy(points = it.points + pts, message = "Waypoint set. ${pts.size} reading(s) placed on your corrected path.").remodel()
+        }
+        publishWalk(null)
+        viewModelScope.launch { persist() }
+    }
+
+    /** Ends the walk. Readings after the last waypoint have no end point to correct them, so they are dropped. */
+    fun stopWalk() {
+        val w = walk ?: return
+        sensors.stop()
+        val dropped = w.pendingCount
+        walk = null
+        _survey.update {
+            it.copy(stepsUi = StepsUiState(), message = if (dropped > 0) "Walk ended. $dropped reading(s) after the last waypoint were dropped." else "Walk ended.")
+        }
+    }
+
+    private fun onMotion(e: MotionEvent) {
+        val w = walk ?: return
+        when (e) {
+            is MotionEvent.Step -> { w.onStep(StepSample(e.timeMs, e.headingRad)); publishWalk() }
+            is MotionEvent.Still -> {
+                val s = _survey.value
+                if (s.measuring || s.wallMode || s.hotspotBssid.isBlank()) return
+                if (!scans.hasPermission()) { _survey.update { it.copy(message = "Grant location permission first (tap Scan on the Networks tab).") }; return }
+                _survey.update { it.copy(measuring = true, message = "Standing still: measuring. Hold still...") }
+                viewModelScope.launch {
+                    val rssi = scans.readHotspotRssi(s.hotspotBssid)
+                    if (rssi == null) {
+                        _survey.update { it.copy(measuring = false, message = "Could not see ${s.hotspotSsid.ifBlank { "the hotspot" }} from here.") }
+                        return@launch
+                    }
+                    if (walk === w) w.addReading(e.timeMs, rssi.point)
+                    _survey.update { it.copy(measuring = false, message = "Reading taken (${"%.0f".format(rssi.point.rssi)} dBm). It is placed when you tap the next waypoint. ${rssi.note}") }
+                    publishWalk()
+                }
+            }
+        }
+    }
+
+    override fun onCleared() { sensors.stop() }
+
     fun deleteLast() {
         _survey.update { val p = it.points.dropLast(1); it.copy(points = p, message = "Removed the last reading.").remodel() }
         viewModelScope.launch { persist() }
@@ -196,13 +296,16 @@ class MapViewModel(
 
     fun setShowValues(v: Boolean) = _survey.update { it.copy(showValues = v) }
 
-    fun newSurvey() { _survey.value = freshSurvey() }
+    fun newSurvey() { stopWalk(); _survey.value = freshSurvey() }
 
     fun setMode(mode: PositionMode) {
         if (mode == PositionMode.AR && !arAvailable) return
         prefs.mode = mode
+        if (mode != PositionMode.STEPS) stopWalk()
         _survey.update { it.copy(mode = mode, message = "") }
     }
+
+    fun say(text: String) = _survey.update { it.copy(message = text) }
 
     fun dismissTip() { prefs.tipSeen = true; _survey.update { it.copy(showTip = false) } }
 
@@ -230,6 +333,7 @@ class MapViewModel(
 
     fun loadSurvey(id: Long) = viewModelScope.launch {
         val sv = surveys.load(id) ?: return@launch
+        stopWalk()
         _survey.value = freshSurvey().copy(
             stage = SurveyStage.MEASURE, widthText = formatMetres(sv.room.widthM), lengthText = formatMetres(sv.room.lengthM),
             room = sv.room, hotspotPos = sv.hotspotPos, hotspotSsid = sv.hotspotSsid, hotspotBssid = sv.hotspotBssid,
@@ -241,6 +345,6 @@ class MapViewModel(
 
     fun deleteSurvey(id: Long) = viewModelScope.launch {
         surveys.delete(id)
-        if (_survey.value.savedSurveyId == id) _survey.value = freshSurvey()
+        if (_survey.value.savedSurveyId == id) { stopWalk(); _survey.value = freshSurvey() }
     }
 }

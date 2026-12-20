@@ -25,6 +25,15 @@ import com.example.wifisensemobile.heatmap.Room
 import com.example.wifisensemobile.heatmap.SurveyPoint
 import com.example.wifisensemobile.heatmap.Wall
 
+/** Positioning marks drawn over the plan: Steps paths, the live position, a tapped-but-unconfirmed spot. */
+data class PlanOverlay(
+    val rawPath: List<Point2> = emptyList(),
+    val correctedPath: List<Point2> = emptyList(),
+    val livePath: List<Point2> = emptyList(),
+    val liveDot: Point2? = null,
+    val pending: Point2? = null
+)
+
 /**
  * Top-down plan of the room. Draws the heat grid (when there is one), the hotspot, the readings
  * and dashed hotspot-to-reading lines. Taps are reported in room metres.
@@ -43,6 +52,7 @@ fun RoomCanvas(
     draftEnd: Point2? = null,
     /** Overrides the heat colour of a cell (col, row); used by the best-AP layer. */
     cellColor: ((Int, Int) -> Color)? = null,
+    overlay: PlanOverlay = PlanOverlay(),
     modifier: Modifier = Modifier
 ) {
     val measurer = rememberTextMeasurer()
@@ -109,6 +119,13 @@ fun RoomCanvas(
             drawCircle(wallColor, 8f, px(draftStart))
             if (draftEnd != null) drawLine(wallColor, px(draftStart), px(draftEnd), 5f, pathEffect = PathEffect.dashPathEffect(floatArrayOf(12f, 8f)))
         }
+        fun line(path: List<Point2>, color: Color, width: Float, dash: PathEffect? = null) {
+            for (i in 1 until path.size) drawLine(color, px(path[i - 1]), px(path[i]), width, pathEffect = dash)
+        }
+        val faint = PathEffect.dashPathEffect(floatArrayOf(8f, 8f))
+        line(overlay.rawPath, Color(0x66FFFFFF), 3f, faint)
+        line(overlay.livePath, Color(0x66FFFFFF), 3f, faint)
+        line(overlay.correctedPath, Color(0xFF3DDCFF), 5f)
         points.forEach {
             val o = px(it.pos)
             val a = if ((it.stdDev ?: 0.0) > ReadingStatistics.WIDE_SPREAD_DB) 0.4f else 1f   // wide spread: faded
@@ -118,6 +135,11 @@ fun RoomCanvas(
                 val text = it.rssi.toInt().toString() + (it.stdDev?.let { sd -> " ±${"%.1f".format(sd)}" } ?: "")
                 drawText(measurer, text, Offset(o.x + 10f, o.y - 28f), label.copy(color = Color.White.copy(alpha = a)))
             }
+        }
+        overlay.pending?.let { drawCircle(amber, 16f, px(it), style = Stroke(4f)) }
+        overlay.liveDot?.let {
+            drawCircle(Color.White, 13f, px(it))
+            drawCircle(Color(0xFF2F7BFF), 9f, px(it))
         }
         if (hotspot != null) {
             val h = px(hotspot)
