@@ -1,8 +1,19 @@
 package com.example.wifisensemobile.ui
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.MaterialTheme
@@ -82,16 +93,51 @@ fun levelColor(level: CongestionLevel): Color = when (level) {
     CongestionLevel.SEVERE -> Danger
 }
 
+/** The 8 dp spacing grid used by every screen. */
+object Dimens {
+    val xs = 4.dp
+    val s = 8.dp
+    val m = 16.dp
+    val l = 24.dp
+}
+
+/** Padding and gap shared by every scrolling screen. */
+val ScreenPadding = PaddingValues(Dimens.m)
+val ScreenGap = Arrangement.spacedBy(Dimens.m)
+
 @Composable
 fun Panel(title: String? = null, modifier: Modifier = Modifier, content: @Composable () -> Unit) {
     Card(
         modifier = modifier.fillMaxWidth(),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f))
     ) {
-        Column(Modifier.padding(14.dp), verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(8.dp)) {
+        Column(Modifier.padding(Dimens.m), verticalArrangement = Arrangement.spacedBy(Dimens.s)) {
             if (title != null) Text(title.uppercase(), style = MaterialTheme.typography.labelMedium, color = Muted)
             content()
         }
+    }
+}
+
+/** Screen title with an optional one-line explanation underneath. */
+@Composable
+fun ScreenTitle(title: String, subtitle: String? = null) {
+    Column(verticalArrangement = Arrangement.spacedBy(Dimens.xs)) {
+        Text(title, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold, modifier = Modifier.semantics { heading() })
+        if (subtitle != null) Hint(subtitle)
+    }
+}
+
+/** Heading of a group of cards. */
+@Composable
+fun SectionHeader(text: String) =
+    Text(text, style = MaterialTheme.typography.titleMedium, modifier = Modifier.semantics { heading() })
+
+/** A small coloured swatch with a label, for legends. */
+@Composable
+fun Swatch(color: Color, text: String) {
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Dimens.s)) {
+        Box(Modifier.size(12.dp).background(color, RoundedCornerShape(3.dp)))
+        Text(text, style = MaterialTheme.typography.bodySmall)
     }
 }
 

@@ -15,6 +15,10 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material3.Icon
+import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
@@ -50,14 +54,9 @@ fun NetworksScreen(
     val rec = state.recommendations[band]
 
     LazyColumn(
-        Modifier.fillMaxSize().padding(horizontal = 16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+        Modifier.fillMaxSize(), contentPadding = ScreenPadding, verticalArrangement = ScreenGap
     ) {
-        item {
-            Spacer(Modifier.height(12.dp))
-            Text("Wi-Fi Sense", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
-            Hint("Nearby hotspots, channel congestion and the best channel to use.")
-        }
+        item { ScreenTitle("Networks", "Nearby hotspots, channel congestion and the best channel to use.") }
         item {
             Panel {
                 Button(onClick = onScan, modifier = Modifier.fillMaxWidth()) { Text("Scan nearby Wi-Fi") }
@@ -116,12 +115,11 @@ fun NetworksScreen(
                 }
             }
         }
-        item { Text("Nearby hotspots (${state.networks.size})", style = MaterialTheme.typography.titleMedium) }
+        item { SectionHeader("Nearby hotspots (${state.networks.size})") }
         if (state.networks.isEmpty()) item { Hint("No results yet. Enable Wi-Fi and Location, grant permission, then scan.") }
         items(state.networks, key = { "${it.bssid}_${it.frequencyMhz}" }) { n ->
             NetworkCard(n, state, onMyHotspot)
         }
-        item { Spacer(Modifier.height(16.dp)) }
     }
 }
 
@@ -138,7 +136,7 @@ private fun NetworkCard(n: WifiNetwork, state: ScanUiState, onMyHotspot: (String
         if (level != null) Text("Channel congestion: ${level.level.label} (${level.score}/100)", color = levelColor(level.level), style = MaterialTheme.typography.bodySmall)
         Hint("${n.bssid}${state.smoothedRssi[n.bssid]?.let { " • avg ${"%.1f".format(it)} dBm" } ?: ""}")
         Hint(n.capabilities)
-        if (mine) Button(onClick = { onMyHotspot(null) }) { Text("This is my hotspot ✓") }
+        if (mine) Button(onClick = { onMyHotspot(null) }) { Icon(Icons.Filled.Check, null, Modifier.size(18.dp)); Spacer(Modifier.width(Dimens.s)); Text("This is my hotspot") }
         else OutlinedButton(onClick = { onMyHotspot(n.bssid) }) { Text("This is my hotspot") }
     }
 }
@@ -165,7 +163,7 @@ private fun ChannelChart(items: List<ChannelCongestion>, recommended: Int?, mine
         }
     }
     Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        Text("▬ best", color = Teal, fontSize = 11.sp)
-        if (mine != null) Text("▬ yours", color = Amber, fontSize = 11.sp)
+        Swatch(Teal, "best")
+        if (mine != null) Swatch(Amber, "yours")
     }
 }

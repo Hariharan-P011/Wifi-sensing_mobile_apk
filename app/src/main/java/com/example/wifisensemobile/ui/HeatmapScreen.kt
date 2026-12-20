@@ -63,17 +63,15 @@ import com.example.wifisensemobile.viewmodel.MapViewModel
 @Composable
 fun HeatmapScreen(vm: MapViewModel, scan: ScanUiState, survey: SurveyUiState, saved: List<SavedSurvey>, onScan: () -> Unit) {
     LazyColumn(
-        Modifier.fillMaxSize().padding(horizontal = 16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+        Modifier.fillMaxSize(), contentPadding = ScreenPadding, verticalArrangement = ScreenGap
     ) {
         item {
-            Spacer(Modifier.height(12.dp))
-            Text("Signal survey", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
-            Hint(
+            ScreenTitle(
+                "Signal survey",
                 when (survey.stage) {
                     SurveyStage.ROOM -> "Step 1 of 3: room size"
                     SurveyStage.HOTSPOT -> "Step 2 of 3: where is the hotspot?"
-                    SurveyStage.MEASURE -> "Step 3 of 3: walk the room and tap where you stand"
+                    SurveyStage.MEASURE -> "Step 3 of 3: walk the room and take readings"
                 }
             )
         }
@@ -82,7 +80,6 @@ fun HeatmapScreen(vm: MapViewModel, scan: ScanUiState, survey: SurveyUiState, sa
             SurveyStage.HOTSPOT -> hotspotStep(vm, scan, survey, onScan)
             SurveyStage.MEASURE -> measureStep(vm, survey)
         }
-        item { Spacer(Modifier.height(16.dp)) }
     }
 }
 
@@ -104,7 +101,7 @@ private fun LazyListScope.roomStep(vm: MapViewModel, s: SurveyUiState, saved: Li
         }
     }
     if (saved.isNotEmpty()) {
-        item { Text("Saved surveys", style = MaterialTheme.typography.titleMedium) }
+        item { SectionHeader("Saved surveys") }
         items(saved, key = { it.id }) { sv ->
             Panel {
                 Text(sv.name, fontWeight = FontWeight.SemiBold)
@@ -288,12 +285,19 @@ private fun LayerView(vm: MapViewModel, s: SurveyUiState, room: Room, need: Int)
             }
             Hint("Colour shows which AP is strongest; brighter means a stronger signal. Other APs are interpolated from their own readings only.")
         }
-        grid == null -> Hint("Tap $need different spots (near, middle and far from the hotspot works best) and the full-room map is drawn.")
+        grid == null -> Hint(readingsHint(s.mode, need))
         else -> {
             Legend()
             if (other != null) Hint("${other.name}: its position is unknown, so this is interpolated from ${other.readings} readings only (no wall model). Indicative.")
         }
     }
+}
+
+/** What to do next while the map is not yet drawn, per positioning mode. */
+internal fun readingsHint(mode: PositionMode, need: Int): String = when (mode) {
+    PositionMode.TAPS -> "Tap $need different spots on the plan where you stand (near, middle and far from the hotspot works best) and the full-room map is drawn."
+    PositionMode.STEPS -> "Press I'm here at a known spot, walk, and stop for a moment at $need or more places; readings are placed when you confirm the next waypoint."
+    PositionMode.AR -> "Finish the AR alignment, then walk and stand still for about 1.5 s at $need or more places; readings are taken automatically."
 }
 
 /** Label drawn on each wall: material and fitted loss, or the prior when no readings were on both sides. */

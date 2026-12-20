@@ -26,12 +26,8 @@ import com.example.wifisensemobile.data.ScanUiState
 
 @Composable
 fun DroneScreen(state: ScanUiState, onScan: () -> Unit, onAutoScan: (Boolean) -> Unit) {
-    LazyColumn(Modifier.fillMaxSize().padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        item {
-            Spacer(Modifier.height(12.dp))
-            Text("Drone watch", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
-            Hint("Finds Wi-Fi links that look like a drone and its controller.")
-        }
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = ScreenPadding, verticalArrangement = ScreenGap) {
+        item { ScreenTitle("Drone watch (experimental)", "Finds Wi-Fi links that look like a drone and its controller.") }
         item {
             Panel {
                 Button(onClick = onScan, modifier = Modifier.fillMaxWidth()) { Text("Scan for drone Wi-Fi") }
@@ -70,7 +66,6 @@ fun DroneScreen(state: ScanUiState, onScan: () -> Unit, onAutoScan: (Boolean) ->
                 Hint("For true detection, add an ESP32 in promiscuous mode or an RF sensor. See docs/DRONE_DETECTION.md.")
             }
         }
-        item { Spacer(Modifier.height(16.dp)) }
     }
 }
 

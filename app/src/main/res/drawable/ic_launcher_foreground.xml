@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Wi-Fi arcs in heat-map colours (cool outside, warm at the hotspot), inside the 66 dp safe zone. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
+    <path android:pathData="M25.3,45.3A42,42 0 0,1 82.7,45.3" android:strokeColor="#2DD4BF" android:strokeWidth="6" android:strokeLineCap="round" />
+    <path android:pathData="M34.2,54.2A28,28 0 0,1 73.8,54.2" android:strokeColor="#A3E635" android:strokeWidth="6" android:strokeLineCap="round" />
+    <path android:pathData="M44.1,64.1A14,14 0 0,1 63.9,64.1" android:strokeColor="#FBBF24" android:strokeWidth="6" android:strokeLineCap="round" />
+    <path android:pathData="M54,74m-5,0a5,5 0 1,0 10,0a5,5 0 1,0 -10,0" android:fillColor="#F97316" />
+</vector>

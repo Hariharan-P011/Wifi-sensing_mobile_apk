@@ -3,6 +3,13 @@ package com.example.wifisensemobile.ui
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Map
+import androidx.compose.material.icons.outlined.MonitorHeart
+import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material.icons.outlined.Wifi
+import androidx.compose.material3.Icon
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Scaffold
@@ -25,11 +32,11 @@ import com.example.wifisensemobile.viewmodel.NetworksViewModel
 import com.example.wifisensemobile.viewmodel.SettingsViewModel
 
 /** Top-level destinations of the bottom bar. Drone watch is reached from Settings, under the Settings tab. */
-enum class Destination(val route: String, val icon: String, val label: String) {
-    Diagnose("diagnose", "🩺", "Diagnose"),
-    Map("map", "🗺", "Map"),
-    Networks("networks", "📶", "Networks"),
-    Settings("settings", "⚙", "Settings")
+enum class Destination(val route: String, val icon: ImageVector, val label: String) {
+    Diagnose("diagnose", Icons.Outlined.MonitorHeart, "Diagnose"),
+    Map("map", Icons.Outlined.Map, "Map"),
+    Networks("networks", Icons.Outlined.Wifi, "Networks"),
+    Settings("settings", Icons.Outlined.Settings, "Settings")
 }
 
 private const val DRONE_ROUTE = "settings/drone"
@@ -56,7 +63,7 @@ fun WifiSenseApp(factory: androidx.lifecycle.ViewModelProvider.Factory, onScan: 
                                 restoreState = true
                             }
                         },
-                        icon = { Text(d.icon) },
+                        icon = { Icon(d.icon, contentDescription = null) },
                         label = { Text(d.label) }
                     )
                 }
