@@ -49,7 +49,10 @@ class SurveyRepository(private val db: WifiDatabase) {
         )
         dao.deletePoints(surveyId)
         dao.insertPoints(points.map {
-            SurveyPointEntity(surveyId = surveyId, x = it.x, y = it.y, rssi = it.rssi, recordedAt = System.currentTimeMillis())
+            SurveyPointEntity(
+                surveyId = surveyId, x = it.x, y = it.y, rssi = it.rssi, recordedAt = System.currentTimeMillis(),
+                bssid = it.bssid, band = it.band, source = it.source, sampleCount = it.sampleCount, stdDev = it.stdDev
+            )
         })
         surveyId
     }
@@ -58,7 +61,7 @@ class SurveyRepository(private val db: WifiDatabase) {
         val sv = dao.survey(id) ?: return null
         return LoadedSurvey(
             sv.name, Room(sv.widthM, sv.lengthM), Point2(sv.hotspotX, sv.hotspotY), sv.hotspotSsid, sv.hotspotBssid,
-            dao.points(id).map { SurveyPoint(it.x, it.y, it.rssi) }
+            dao.points(id).map { SurveyPoint(it.x, it.y, it.rssi, it.stdDev, it.sampleCount, it.source, it.bssid, it.band) }
         )
     }
 

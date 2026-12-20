@@ -11,6 +11,8 @@ import com.example.wifisensemobile.database.WifiScanDao
 import com.example.wifisensemobile.database.WifiScanEntity
 import com.example.wifisensemobile.drone.DroneDetector
 import com.example.wifisensemobile.drone.DroneFinding
+import com.example.wifisensemobile.heatmap.ReadingStatistics
+import com.example.wifisensemobile.heatmap.SurveyPoint
 import com.example.wifisensemobile.model.Band
 import com.example.wifisensemobile.model.WifiNetwork
 import com.example.wifisensemobile.scanner.WifiScanner
@@ -49,6 +51,9 @@ data class ScanUiState(
 ) {
     val myHotspot: WifiNetwork? get() = networks.firstOrNull { it.bssid.equals(myHotspotBssid, true) }
 }
+
+/** A hotspot reading with the position left at the origin; the caller fills in where it was taken. */
+data class HotspotReading(val point: SurveyPoint, val note: String)
 
 /** Owns scanning: permission checks, the scan flow, auto scan, analysis of each result set. One per app. */
 class ScanRepository(
@@ -161,18 +166,26 @@ class ScanRepository(
 
     /**
      * Reads the hotspot's signal. Preferred source is the live connection RSSI (several samples,
-     * unthrottled) when the phone is joined to the hotspot. Otherwise a Wi-Fi scan is requested and
-     * its result for the hotspot BSSID is used. Returns the dBm value and a note, or null if unseen.
+     * unthrottled; reduced to a median with outliers dropped) when the phone is joined to the hotspot.
+     * Otherwise a Wi-Fi scan is requested and its single result for the hotspot BSSID is used
+     * (Android throttles scans too hard for repeated samples). Returns null if the hotspot is unseen.
      */
-    suspend fun readHotspotRssi(bssid: String): Pair<Double, String>? {
+    suspend fun readHotspotRssi(bssid: String): HotspotReading? {
         val connected = scanner.connectedAp()
         if (connected != null && connected.bssid.equals(bssid, true)) {
             val samples = ArrayList<Int>()
-            repeat(6) {
+            repeat(ReadingStatistics.DEFAULT_SAMPLES) {
                 scanner.connectedAp()?.takeIf { c -> c.bssid.equals(bssid, true) }?.let { c -> samples += c.rssi }
                 delay(350)
             }
-            if (samples.isNotEmpty()) return samples.average() to "(live link, ${samples.size} samples)"
+            if (samples.isNotEmpty()) {
+                val r = ReadingStatistics.summarize(samples.map { it.toDouble() })
+                val band = scanner.readLatestResults().firstOrNull { it.bssid.equals(bssid, true) }?.band?.label
+                return HotspotReading(
+                    SurveyPoint(0.0, 0.0, r.median, r.stdDev.takeIf { r.count >= 2 }, r.count, "connected", bssid, band),
+                    "(live link, ${r.count} of ${samples.size} samples kept)"
+                )
+            }
         }
         val fresh = coroutineScope {
             // Subscribe BEFORE asking for the scan so the broadcast cannot be missed.
@@ -188,7 +201,7 @@ class ScanRepository(
             false -> "(Android reused cached results, so this may lag a little)"
             null -> "(scan timed out, using cached results)"
         }
-        return hit.rssi.toDouble() to note
+        return HotspotReading(SurveyPoint(0.0, 0.0, hit.rssi.toDouble(), null, 1, "scan", hit.bssid, hit.band.label), note)
     }
 
     private companion object {

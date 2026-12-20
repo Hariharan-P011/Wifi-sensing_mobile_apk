@@ -20,6 +20,7 @@ import androidx.compose.ui.unit.sp
 import com.example.wifisensemobile.heatmap.HeatColors
 import com.example.wifisensemobile.heatmap.HeatGrid
 import com.example.wifisensemobile.heatmap.Point2
+import com.example.wifisensemobile.heatmap.ReadingStatistics
 import com.example.wifisensemobile.heatmap.Room
 import com.example.wifisensemobile.heatmap.SurveyPoint
 
@@ -90,9 +91,13 @@ fun RoomCanvas(
         }
         points.forEach {
             val o = px(it.pos)
-            drawCircle(Color.Black, 9f, o)
-            drawCircle(Color.White, 6f, o)
-            if (showValues) drawText(measurer, it.rssi.toInt().toString(), Offset(o.x + 10f, o.y - 28f), label)
+            val a = if ((it.stdDev ?: 0.0) > ReadingStatistics.WIDE_SPREAD_DB) 0.4f else 1f   // wide spread: faded
+            drawCircle(Color.Black, 9f, o, alpha = a)
+            drawCircle(Color.White, 6f, o, alpha = a)
+            if (showValues) {
+                val text = it.rssi.toInt().toString() + (it.stdDev?.let { sd -> " ±${"%.1f".format(sd)}" } ?: "")
+                drawText(measurer, text, Offset(o.x + 10f, o.y - 28f), label.copy(color = Color.White.copy(alpha = a)))
+            }
         }
         if (hotspot != null) {
             val h = px(hotspot)

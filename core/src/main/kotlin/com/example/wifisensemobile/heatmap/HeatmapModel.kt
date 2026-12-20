@@ -13,8 +13,20 @@ data class Room(val widthM: Double, val lengthM: Double) {
     val diagonal: Double get() = hypot(widthM, lengthM)
 }
 
-/** One manual reading: where the user stood and the averaged RSSI there. */
-data class SurveyPoint(val x: Double, val y: Double, val rssi: Double) {
+/**
+ * One reading: where the user stood and the median RSSI there. [stdDev] is null when only one
+ * sample could be taken (a scan result); [source] is "connected" or "scan".
+ */
+data class SurveyPoint(
+    val x: Double,
+    val y: Double,
+    val rssi: Double,
+    val stdDev: Double? = null,
+    val sampleCount: Int = 1,
+    val source: String? = null,
+    val bssid: String? = null,
+    val band: String? = null
+) {
     val pos: Point2 get() = Point2(x, y)
 }
 

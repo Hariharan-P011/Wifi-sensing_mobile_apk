@@ -123,7 +123,7 @@ class ScreenshotTest {
             0.5 to 0.5, 1.0 to 3.5, 2.5 to 2.0, 3.0 to 0.8, 3.5 to 3.4, 4.5 to 2.0, 5.2 to 0.7, 5.4 to 3.5
         ).map { (x, y) ->
             val d = maxOf(0.5, Point2(x, y).distanceTo(hotspot))
-            SurveyPoint(x, y, -35.0 - 25.0 * Math.log10(d))
+            SurveyPoint(x, y, -35.0 - 25.0 * Math.log10(d), stdDev = if (x > 5.3) 6.0 else 1.5, sampleCount = 6)
         }
         val id = runBlocking { surveys.save(null, RoomSize(6.0, 4.0), hotspot, "HomeNet", "aa:bb:cc:00:00:01", points) }
         runBlocking { db.surveyDao().rename(id, "Living room") } // default name has the clock time in it

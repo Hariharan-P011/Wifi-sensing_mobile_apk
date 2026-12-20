@@ -101,11 +101,12 @@ class MapViewModel(
                     message = "Could not see ${s.hotspotSsid.ifBlank { "the hotspot" }} from here. Is it on, and is Location enabled?") }
                 return@launch
             }
-            val (value, note) = rssi
+            val p = rssi.point.copy(x = pos.x, y = pos.y)
+            val spread = p.stdDev?.let { " ±${"%.1f".format(it)}" }.orEmpty()
             _survey.update {
-                val pts = it.points + SurveyPoint(pos.x, pos.y, value)
+                val pts = it.points + p
                 it.copy(measuring = false, points = pts, grid = gridFor(it, pts),
-                    message = "Done: ${"%.1f".format(value)} dBm at (${formatMetres(pos.x)}, ${formatMetres(pos.y)}) m. $note" +
+                    message = "Done: ${"%.1f".format(p.rssi)}$spread dBm at (${formatMetres(pos.x)}, ${formatMetres(pos.y)}) m. ${rssi.note}" +
                         if (pts.size < HeatmapModel.MIN_POINTS_FOR_MAP) " ${HeatmapModel.MIN_POINTS_FOR_MAP - pts.size} more to build the map." else "")
             }
             persist()
