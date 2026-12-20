@@ -78,6 +78,9 @@ object Merge {
     const val CLUSTER_M = 0.5
     const val FLUCTUATING_DB = 6.0
 
+    /** The wire form ("5") back to the survey's label ("5 GHz"). */
+    private fun bandLabel(b: String) = if (b.isBlank()) null else "$b GHz"
+
     fun merge(samples: List<Sample>, offsetDb: (String) -> Double, isAnchor: (String) -> Boolean, sessionId: String?): MergeResult {
         val unique = samples.distinctBy { it.id }
         val dup = samples.size - unique.size
@@ -91,7 +94,7 @@ object Merge {
             val pos = Point2(g.map { it.x }.average(), g.map { it.y }.average())
             anchors += AnchorSeries(g[0].deviceId, pos, g.size, v.min(), med, v.max())
             val sd = if (v.size < 2) 0.0 else sqrt(v.sumOf { (it - v.average()) * (it - v.average()) } / (v.size - 1))
-            points += SurveyPoint(pos.x, pos.y, med, sd, g.sumOf { it.sampleCount }, g[0].source, g[0].bssid.ifBlank { null }, g[0].band.ifBlank { null },
+            points += SurveyPoint(pos.x, pos.y, med, sd, g.sumOf { it.sampleCount }, g[0].source, g[0].bssid.ifBlank { null }, bandLabel(g[0].band),
                 deviceId = g[0].deviceId, sessionId = sessionId)
         }
 
@@ -112,7 +115,7 @@ object Merge {
             val z = c.mapNotNull { it.z }.let { if (it.isEmpty()) null else it.average() }
             points += SurveyPoint(
                 c.indices.sumOf { w[it] * c[it].x } / sw, c.indices.sumOf { w[it] * c[it].y } / sw, mean, sqrt(between + within), c.sumOf { it.sampleCount },
-                best.source, best.bssid.ifBlank { null }, best.band.ifBlank { null }, z = z, deviceId = best.deviceId, sessionId = sessionId
+                best.source, best.bssid.ifBlank { null }, bandLabel(best.band), z = z, deviceId = best.deviceId, sessionId = sessionId
             )
         }
         return MergeResult(points, anchors, dup)

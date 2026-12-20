@@ -13,6 +13,18 @@
     <uses-permission android:name="android.permission.NEARBY_WIFI_DEVICES" />
     <!-- Steps mode: counts steps (runtime permission on API 29+, asked when the walk starts). -->
     <uses-permission android:name="android.permission.ACTIVITY_RECOGNITION" />
+    <!-- Multi-phone session (Nearby Connections over Bluetooth). Asked on first use of Host/Join, with a reason.
+         Bluetooth scan does not derive location (the app asks for location itself, for Wi-Fi scans), so it is flagged neverForLocation. -->
+    <uses-permission android:name="android.permission.BLUETOOTH" android:maxSdkVersion="30" />
+    <uses-permission android:name="android.permission.BLUETOOTH_ADMIN" android:maxSdkVersion="30" />
+    <uses-permission android:name="android.permission.BLUETOOTH_SCAN" android:usesPermissionFlags="neverForLocation" />
+    <uses-permission android:name="android.permission.BLUETOOTH_ADVERTISE" />
+    <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- Keeps a session alive with the screen off: notification with a Stop button. -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_LOCATION" />
     <!-- AR mode: camera for tracking, asked when AR starts. Frames are never stored. -->
     <uses-permission android:name="android.permission.CAMERA" />
 
@@ -26,6 +38,10 @@
         android:label="Wi-Fi Sense"
         android:supportsRtl="true"
         android:theme="@style/Theme.WifiSense">
+        <service
+            android:name=".mesh.MeshService"
+            android:exported="false"
+            android:foregroundServiceType="connectedDevice|location" />
         <meta-data android:name="com.google.ar.core" android:value="optional" />
         <activity
             android:name=".MainActivity"

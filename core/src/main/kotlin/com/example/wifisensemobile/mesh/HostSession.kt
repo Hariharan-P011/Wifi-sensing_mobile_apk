@@ -115,6 +115,9 @@ class HostSession(
         }, if (phase == Phase.CALIBRATING) calEnd else null, calNote, m.points, m.anchors, samples.size, inbound.totalDropped)
     }
 
+    /** Offsets per phone model, for the app to remember. */
+    fun calibrationOffsets(): Map<String, Double> = book.snapshot()
+
     val droppedByReason: Map<DropReason, Int> get() = inbound.dropped.toMap()
 
     // ------------------------------------------------------------ periodic work

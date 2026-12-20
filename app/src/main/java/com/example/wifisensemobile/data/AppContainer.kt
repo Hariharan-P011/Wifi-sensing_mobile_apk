@@ -11,6 +11,10 @@ import com.example.wifisensemobile.scanner.WifiScanner
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import com.example.wifisensemobile.mesh.MeshController
+import com.example.wifisensemobile.mesh.MeshService
+import com.example.wifisensemobile.mesh.NearbyTransport
+import com.example.wifisensemobile.mesh.PrefsCalibrationStore
 
 /** Manual dependency injection: one place that builds the app's long-lived objects. */
 class AppContainer(context: Context) {
@@ -24,5 +28,14 @@ class AppContainer(context: Context) {
     val positioningPrefs: PositioningPrefs by lazy { SharedPositioningPrefs(appContext) }
     val motionSensors: MotionSensors by lazy { AndroidMotionSensors(appContext) }
     val backdropFiles: BackdropFiles by lazy { PrivateBackdropFiles(appContext) }
+    /** The one multi-phone session. Device id: random per install, never a hardware id. */
+    val mesh by lazy {
+        val prefs = appContext.getSharedPreferences("mesh", Context.MODE_PRIVATE)
+        val id = prefs.getString("deviceId", null) ?: java.util.UUID.randomUUID().toString().also { prefs.edit().putString("deviceId", it).apply() }
+        val version = runCatching { appContext.packageManager.getPackageInfo(appContext.packageName, 0).versionName }.getOrNull() ?: "?"
+        MeshController(scope, { NearbyTransport(appContext) }, android.os.SystemClock::elapsedRealtime,
+            { scanRepository.connectedRssi(it) }, { scanRepository.readHotspotRssi(it)?.point }, PrefsCalibrationStore(prefs),
+            id, android.os.Build.MODEL.take(40), version) { MeshService.setRunning(appContext, it) }
+    }
     val arAvailable by lazy { ArSupport.isSupported(appContext) }
 }

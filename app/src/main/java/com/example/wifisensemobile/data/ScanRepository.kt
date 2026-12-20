@@ -171,6 +171,9 @@ class ScanRepository(
      * Otherwise a Wi-Fi scan is requested and its single result for the hotspot BSSID is used
      * (Android throttles scans too hard for repeated samples). Returns null if the hotspot is unseen.
      */
+    /** The live link's RSSI, only when the phone is joined to [bssid] (used for calibration). */
+    fun connectedRssi(bssid: String): Double? = scanner.connectedAp()?.takeIf { it.bssid.equals(bssid, true) }?.rssi?.toDouble()
+
     suspend fun readHotspotRssi(bssid: String): HotspotReading? {
         val connected = scanner.connectedAp()
         if (connected != null && connected.bssid.equals(bssid, true)) {

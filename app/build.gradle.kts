@@ -86,6 +86,13 @@ dependencies {
     // AR positioning (optional at runtime: the app works without ARCore). Plain ARCore + a small GL camera view: far lighter than a scene-graph library.
     implementation("com.google.ar:core:1.58.0")
 
+    // Multi-phone session: Nearby Connections (Bluetooth only), Google's code scanner (no CAMERA permission) and zxing core to draw the QR.
+    implementation("com.google.android.gms:play-services-nearby:19.3.0")
+    implementation("com.google.android.gms:play-services-code-scanner:16.1.0")
+    implementation("com.google.zxing:core:3.5.3")
+    // The Play services libraries pull in an old Fragment; ActivityResult (permission prompts) needs 1.3 or newer.
+    implementation("androidx.fragment:fragment:1.8.9")
+
     implementation("androidx.room:room-runtime:2.8.3")
     implementation("androidx.room:room-ktx:2.8.3")
     ksp("androidx.room:room-compiler:2.8.3")
