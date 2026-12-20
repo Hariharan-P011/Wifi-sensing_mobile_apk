@@ -15,6 +15,13 @@ import com.example.wifisensemobile.heatmap.Point2
 import com.example.wifisensemobile.heatmap.Room
 import com.example.wifisensemobile.heatmap.SurveyPoint
 import com.example.wifisensemobile.heatmap.Wall
+import com.example.wifisensemobile.data.Backdrop
+import com.example.wifisensemobile.data.BackdropFiles
+import com.example.wifisensemobile.data.NoBackdropFiles
+import com.example.wifisensemobile.plan.BackdropScale
+import com.example.wifisensemobile.plan.PlanTool
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import com.example.wifisensemobile.plan.EditorState
 import com.example.wifisensemobile.plan.Plan
 import com.example.wifisensemobile.heatmap.WallFit
@@ -81,6 +88,8 @@ data class SurveyUiState(
     val stage: SurveyStage = SurveyStage.PLAN,
     /** The plan editor's state while drawing. Becomes [plan] when the step is confirmed. */
     val editor: EditorState = EditorState(),
+    /** Photo behind the plan (private file, scale, opacity); null when none. */
+    val backdrop: Backdrop? = null,
     /** The plan was opened from the Measure step: confirming goes back there and keeps the readings. */
     val planReturn: Boolean = false,
     val room: Room? = null,
@@ -120,6 +129,7 @@ class MapViewModel(
     private val prefs: PositioningPrefs = MemoryPositioningPrefs(),
     private val arAvailable: Boolean = false,
     private val sensors: MotionSensors = NoMotionSensors,
+    private val backdrops: BackdropFiles = NoBackdropFiles,
     private val clock: () -> Long = SystemClock::elapsedRealtime
 ) : ViewModel() {
     val scan: StateFlow<ScanUiState> = scans.state
@@ -161,6 +171,50 @@ class MapViewModel(
         }
         if (s.planReturn) viewModelScope.launch { persist() }
     }
+
+    // ---------------------------------------------------------------- photo backdrop
+
+    /** The picked photo is copied into private storage; the picker's uri is not kept. */
+    fun setBackdropFromUri(uri: android.net.Uri) {
+        viewModelScope.launch {
+            val name = withContext(Dispatchers.IO) { backdrops.importImage(uri) }
+            if (name == null) { _survey.update { it.copy(fieldError = "Could not read that photo.") }; return@launch }
+            _survey.value.backdrop?.let { backdrops.delete(it.file) }
+            _survey.update { it.copy(backdrop = Backdrop(name, null, 0.5), fieldError = null) }
+            persistIfSaved()
+        }
+    }
+
+    fun backdropBitmap(file: String): android.graphics.Bitmap? = backdrops.load(file)
+
+    fun setBackdropAlpha(alpha: Double) {
+        _survey.update { s -> s.copy(backdrop = s.backdrop?.copy(alpha = alpha.coerceIn(0.05, 1.0))) }
+    }
+
+    fun commitBackdropAlpha() = persistIfSaved()
+
+    fun removeBackdrop() {
+        _survey.value.backdrop?.let { backdrops.delete(it.file) }
+        _survey.update { it.copy(backdrop = null, editor = it.editor.withTool(PlanTool.SELECT)) }
+        persistIfSaved()
+    }
+
+    /** Starts the two-tap scale measurement on the photo. */
+    fun startBackdropScale() = editPlan { it.withTool(PlanTool.SCALE) }
+
+    /** The two tapped points are [realM] metres apart in the room: rescale the photo to match. */
+    fun applyBackdropScale(realM: Double) {
+        val s = _survey.value
+        val d = s.editor.draft
+        val b = s.backdrop ?: return
+        if (d.size < 2) return
+        val m = BackdropScale.rescale(b.mPerPx ?: BackdropScale.DEFAULT_M_PER_PX, d[0], d[1], realM)
+        if (m == null) { _survey.update { it.copy(fieldError = "Enter a distance above 0 m, and tap two different points.", editor = it.editor.withTool(PlanTool.SELECT)) }; return }
+        _survey.update { it.copy(backdrop = b.copy(mPerPx = m), editor = it.editor.withTool(PlanTool.SELECT), fieldError = null) }
+        persistIfSaved()
+    }
+
+    private fun persistIfSaved() { if (_survey.value.savedSurveyId != null) viewModelScope.launch { persist() } }
 
     /** Back to the plan editor from the Measure step, keeping the readings. */
     fun editPlanFromMeasure() {
@@ -396,7 +450,11 @@ class MapViewModel(
 
     fun setShowValues(v: Boolean) = _survey.update { it.copy(showValues = v) }
 
-    fun newSurvey() { stopWalk(); arAlign = null; _survey.value = freshSurvey() }
+    fun newSurvey() {
+        stopWalk(); arAlign = null
+        _survey.value.let { if (it.savedSurveyId == null) it.backdrop?.let { b -> backdrops.delete(b.file) } }   // an unsaved survey owns no photo
+        _survey.value = freshSurvey()
+    }
 
     fun setMode(mode: PositionMode) {
         if (mode == PositionMode.AR && !arAvailable) return
@@ -428,7 +486,7 @@ class MapViewModel(
         val s = _survey.value
         val room = s.room ?: return
         val hs = s.hotspotPos ?: return
-        val id = surveys.save(s.savedSurveyId, s.plan, hs, s.hotspotSsid, s.hotspotBssid, s.points)
+        val id = surveys.save(s.savedSurveyId, s.plan, hs, s.hotspotSsid, s.hotspotBssid, s.points, s.backdrop)
         if (s.savedSurveyId == null) _survey.update { it.copy(savedSurveyId = id) }
     }
 
@@ -436,7 +494,7 @@ class MapViewModel(
         val sv = surveys.load(id) ?: return@launch
         stopWalk(); stopAr()
         _survey.value = freshSurvey().copy(
-            stage = SurveyStage.MEASURE, editor = EditorState().loaded(sv.plan),
+            stage = SurveyStage.MEASURE, editor = EditorState().loaded(sv.plan), backdrop = sv.backdrop,
             room = sv.room, plan = sv.plan, hotspotPos = sv.hotspotPos, hotspotSsid = sv.hotspotSsid, hotspotBssid = sv.hotspotBssid,
             points = sv.points, savedSurveyId = id,
             message = "Loaded ${sv.name}. Tap the plan to add more readings."
@@ -448,10 +506,12 @@ class MapViewModel(
     fun newSurveyOnPlan(id: Long) = viewModelScope.launch {
         val sv = surveys.load(id) ?: return@launch
         stopWalk(); stopAr()
-        _survey.value = freshSurvey().copy(editor = EditorState().loaded(sv.plan), message = "Plan copied from ${sv.name}. Adjust it, then continue.")
+        val photo = sv.backdrop?.let { b -> backdrops.duplicate(b.file)?.let { b.copy(file = it) } }
+        _survey.value = freshSurvey().copy(editor = EditorState().loaded(sv.plan), backdrop = photo, message = "Plan copied from ${sv.name}. Adjust it, then continue.")
     }
 
     fun deleteSurvey(id: Long) = viewModelScope.launch {
+        surveys.load(id)?.backdrop?.let { backdrops.delete(it.file) }
         surveys.delete(id)
         if (_survey.value.savedSurveyId == id) { stopWalk(); _survey.value = freshSurvey() }
     }

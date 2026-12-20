@@ -170,13 +170,13 @@ fun PlanEditorPanel(state: EditorState, onEdit: ((EditorState) -> EditorState) -
     ) {
         drawRect(PlanBackground)
         backdrop?.let { b ->
-            val mpp = b.mPerPx ?: 0.01          // unscaled photo: a rough size until the scale is set
+            val mpp = b.mPerPx ?: com.example.wifisensemobile.plan.BackdropScale.DEFAULT_M_PER_PX   // unscaled photo: a rough size until the scale is set
             val wPx = (b.image.width * mpp * xf.scale).toInt().coerceAtLeast(1)
             val hPx = (b.image.height * mpp * xf.scale).toInt().coerceAtLeast(1)
             drawImage(b.image, dstOffset = IntOffset(xf.offset.x.toInt(), xf.offset.y.toInt()), dstSize = IntSize(wPx, hPx), alpha = b.alpha)
         }
         drawGrid(xf)
-        drawPlan(state.plan, xf::toScreen, state.selection)
+        drawPlan(state.plan, xf::toScreen, state.selection, fillAlpha = if (backdrop != null) 0.3f else 1f)   // let the photo show through the rooms
         drawDraft(state, xf, measurer)
         state.selection?.let { s ->
             val v = state.vertices(s)
@@ -194,7 +194,7 @@ fun PlanEditorPanel(state: EditorState, onEdit: ((EditorState) -> EditorState) -
     Hint(if (materialShown != null) "Material of the selected shape" else "Material for new shapes")
     Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(Dimens.s)) {
         WallMaterial.entries.forEach { m ->
-            FilterChip((materialShown ?: state.material) == m, { onEdit { it.withMaterial(m) } }, { Text(m.label) }, enabled = state.tool != PlanTool.OPENING)
+            FilterChip((materialShown ?: state.material) == m, { onEdit { it.withMaterial(m) } }, { Text(m.label) }, enabled = state.tool != PlanTool.OPENING && state.tool != PlanTool.SCALE)
         }
     }
     Hint(editorHint(state))
@@ -217,6 +217,7 @@ private fun editorHint(s: EditorState): String {
         PlanTool.WALL -> if (s.draft.isEmpty()) "Tap one end of the wall." else "Tap the other end."
         PlanTool.OBSTACLE -> if (s.draft.size < 3) "Tap each corner of the furniture or cabinet." else "Tap the first corner again, or press Close shape."
         PlanTool.OPENING -> if (s.draft.isEmpty()) "Tap the start of the door on a wall." else "Tap the end of the door on the same wall."
+        PlanTool.SCALE -> if (s.draft.size < 2) "Tap two points on the photo whose real distance you know (a doorway, a wall).${if (s.draft.isEmpty()) "" else " One more."}" else "Now type the real distance."
     }
 }
 

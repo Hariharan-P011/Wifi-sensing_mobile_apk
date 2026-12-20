@@ -10,6 +10,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.unit.dp
 import com.example.wifisensemobile.heatmap.Point2
 import com.example.wifisensemobile.heatmap.WallMaterial
@@ -57,4 +58,21 @@ class PlanScreenshotTest {
 
     @Test fun editorLight() = shot("plan-editor", false) { PlanEditorPanel(twoRooms().tap(p(2.5, 2.5), 0.2), { f -> f(twoRooms()) }) }
     @Test fun editorDark() = shot("plan-editor", true) { PlanEditorPanel(twoRooms().tap(p(2.5, 2.5), 0.2), { f -> f(twoRooms()) }) }
+
+    /** A fake scanned floor plan: 800 x 500 px, walls as thick dark lines, at 0.01 m per pixel (8 x 5 m). */
+    private fun photo(): androidx.compose.ui.graphics.ImageBitmap {
+        val bmp = android.graphics.Bitmap.createBitmap(800, 500, android.graphics.Bitmap.Config.ARGB_8888)
+        val c = android.graphics.Canvas(bmp)
+        c.drawColor(android.graphics.Color.rgb(235, 228, 210))
+        val p = android.graphics.Paint().apply { color = android.graphics.Color.rgb(40, 40, 40); strokeWidth = 8f; style = android.graphics.Paint.Style.STROKE }
+        c.drawRect(0f, 0f, 500f, 400f, p)
+        c.drawRect(500f, 0f, 800f, 400f, p)
+        c.drawLine(500f, 120f, 500f, 220f, android.graphics.Paint().apply { color = android.graphics.Color.rgb(235, 228, 210); strokeWidth = 12f })
+        return bmp.asImageBitmap()
+    }
+
+    private fun withScaleTaps() = twoRooms().withTool(PlanTool.SCALE).tap(p(0.0, 0.0), 0.2).tap(p(5.0, 0.0), 0.2)
+
+    @Test fun backdropLight() = shot("plan-backdrop", false) { PlanEditorPanel(withScaleTaps(), { f -> f(withScaleTaps()) }, backdrop = BackdropLayer(photo(), 0.01, 0.6f)) }
+    @Test fun backdropDark() = shot("plan-backdrop", true) { PlanEditorPanel(withScaleTaps(), { f -> f(withScaleTaps()) }, backdrop = BackdropLayer(photo(), 0.01, 0.6f)) }
 }

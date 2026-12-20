@@ -31,10 +31,10 @@ private val SelectColor = Color(0xFFFBBF24)
  * Draws a plan: room fills, obstacles, every wall in its material colour (openings are gaps, marked with a dashed green line),
  * and the selection with its vertex handles. [px] maps metres to canvas pixels.
  */
-internal fun DrawScope.drawPlan(plan: Plan, px: (Point2) -> Offset, selected: Selection? = null, fills: Boolean = true, lines: Boolean = true) {
+internal fun DrawScope.drawPlan(plan: Plan, px: (Point2) -> Offset, selected: Selection? = null, fills: Boolean = true, lines: Boolean = true, fillAlpha: Float = 1f) {
     fun path(v: List<Point2>) = Path().apply { v.forEachIndexed { i, p -> val o = px(p); if (i == 0) moveTo(o.x, o.y) else lineTo(o.x, o.y) }; close() }
     if (fills) {
-        plan.rooms.forEach { drawPath(path(it.vertices), RoomFill) }
+        plan.rooms.forEach { drawPath(path(it.vertices), RoomFill, alpha = fillAlpha) }
         plan.obstacles.forEach { drawPath(path(it.vertices), materialColor(it.material).copy(alpha = 0.4f)) }
     }
     if (!lines) return

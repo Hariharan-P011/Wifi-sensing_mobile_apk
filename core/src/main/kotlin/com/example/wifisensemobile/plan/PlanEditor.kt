@@ -5,7 +5,8 @@ import com.example.wifisensemobile.heatmap.Wall
 import com.example.wifisensemobile.heatmap.WallMaterial
 import kotlin.math.abs
 
-enum class PlanTool { SELECT, RECTANGLE, POLYGON, WALL, OBSTACLE, OPENING }
+/** SCALE is not a drawing tool: two taps on the photo backdrop, then the real distance is typed to set its scale. */
+enum class PlanTool { SELECT, RECTANGLE, POLYGON, WALL, OBSTACLE, OPENING, SCALE }
 
 enum class ShapeKind { ROOM, OBSTACLE, WALL, OPENING }
 
@@ -70,6 +71,7 @@ data class EditorState(
         val at = snap(p, tol)
         return when (tool) {
             PlanTool.SELECT -> copy(selection = hit(p, tol))
+            PlanTool.SCALE -> copy(draft = if (draft.size >= 2) listOf(p) else draft + p)    // raw points: no snapping, accuracy matters here
             PlanTool.RECTANGLE ->
                 if (draft.isEmpty()) copy(draft = listOf(at)) else addRect(draft[0], at)
             PlanTool.POLYGON, PlanTool.OBSTACLE ->

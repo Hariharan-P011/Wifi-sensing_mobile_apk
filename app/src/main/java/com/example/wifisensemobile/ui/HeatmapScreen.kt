@@ -19,6 +19,17 @@ import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Slider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.FilterChip
@@ -92,7 +103,8 @@ fun HeatmapScreen(vm: MapViewModel, scan: ScanUiState, survey: SurveyUiState, sa
 private fun LazyListScope.planStep(vm: MapViewModel, s: SurveyUiState, saved: List<SavedSurvey>) {
     item {
         Panel("Floor plan") {
-            PlanEditorPanel(s.editor, vm::editPlan)
+            val photo = remember(s.backdrop?.file) { s.backdrop?.file?.let { vm.backdropBitmap(it) }?.asImageBitmap() }
+            PlanEditorPanel(s.editor, vm::editPlan, backdrop = photo?.let { BackdropLayer(it, s.backdrop?.mPerPx, (s.backdrop?.alpha ?: 0.5).toFloat()) })
             s.fieldError?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
             Row(horizontalArrangement = Arrangement.spacedBy(Dimens.s), modifier = Modifier.fillMaxWidth()) {
                 if (s.planReturn) OutlinedButton(onClick = vm::cancelPlanEdit) { Text("Cancel") }
@@ -100,6 +112,7 @@ private fun LazyListScope.planStep(vm: MapViewModel, s: SurveyUiState, saved: Li
             }
         }
     }
+    item { BackdropPanel(vm, s) }
     if (saved.isNotEmpty() && !s.planReturn) {
         item { SectionHeader("Saved surveys") }
         items(saved, key = { it.id }) { sv ->
@@ -114,6 +127,48 @@ private fun LazyListScope.planStep(vm: MapViewModel, s: SurveyUiState, saved: Li
             }
         }
     }
+}
+
+/** Optional photo of the floor plan behind the editor: picked with the system Photo Picker (no storage permission), scaled by two taps. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun BackdropPanel(vm: MapViewModel, s: SurveyUiState) {
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri -> if (uri != null) vm.setBackdropFromUri(uri) }
+    var distance by remember { mutableStateOf("") }
+    val ask = s.editor.tool == com.example.wifisensemobile.plan.PlanTool.SCALE && s.editor.draft.size == 2
+    Panel("Photo backdrop (optional)") {
+        Hint("Trace a photo or scan of your floor plan. It stays on this phone, in private storage, and is never uploaded or backed up.")
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(Dimens.s)) {
+            OutlinedButton(onClick = { picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }) {
+                Text(if (s.backdrop == null) "Choose photo" else "Change photo")
+            }
+            if (s.backdrop != null) {
+                OutlinedButton(onClick = vm::startBackdropScale) { Text("Set scale") }
+                TextButton(onClick = vm::removeBackdrop) { Text("Remove", color = Danger) }
+            }
+        }
+        s.backdrop?.let { b ->
+            Text(if (b.mPerPx == null) "Scale not set yet: sizes are a rough guess. Set it before drawing rooms." else "Scale set: 1 px = ${"%.1f".format(b.mPerPx * 1000)} mm.",
+                style = MaterialTheme.typography.bodySmall, color = if (b.mPerPx == null) Amber else Muted)
+            Text("Photo opacity", style = MaterialTheme.typography.labelMedium)
+            Slider(
+                value = b.alpha.toFloat(), onValueChange = { vm.setBackdropAlpha(it.toDouble()) }, onValueChangeFinished = vm::commitBackdropAlpha,
+                valueRange = 0.05f..1f, modifier = Modifier.semantics { contentDescription = "Photo opacity" }
+            )
+        }
+    }
+    if (ask) AlertDialog(
+        onDismissRequest = { vm.editPlan { it.withTool(com.example.wifisensemobile.plan.PlanTool.SELECT) } },
+        title = { Text("Real distance") },
+        text = {
+            OutlinedTextField(
+                value = distance, onValueChange = { distance = it }, label = { Text("Distance between the two points (m)") }, singleLine = true,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal)
+            )
+        },
+        confirmButton = { TextButton(onClick = { vm.applyBackdropScale(distance.replace(',', '.').toDoubleOrNull() ?: 0.0); distance = "" }) { Text("Set scale") } },
+        dismissButton = { TextButton(onClick = { vm.editPlan { it.withTool(com.example.wifisensemobile.plan.PlanTool.SELECT) } }) { Text("Cancel") } }
+    )
 }
 
 private fun LazyListScope.hotspotStep(vm: MapViewModel, scan: ScanUiState, s: SurveyUiState, onScan: () -> Unit) {

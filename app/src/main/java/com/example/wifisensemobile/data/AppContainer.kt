@@ -23,5 +23,6 @@ class AppContainer(context: Context) {
     val surveyRepository by lazy { SurveyRepository(db) }
     val positioningPrefs: PositioningPrefs by lazy { SharedPositioningPrefs(appContext) }
     val motionSensors: MotionSensors by lazy { AndroidMotionSensors(appContext) }
+    val backdropFiles: BackdropFiles by lazy { PrivateBackdropFiles(appContext) }
     val arAvailable by lazy { ArSupport.isSupported(appContext) }
 }
