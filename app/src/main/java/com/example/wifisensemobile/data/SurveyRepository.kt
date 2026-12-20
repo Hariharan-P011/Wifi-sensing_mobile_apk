@@ -1,10 +1,12 @@
 package com.example.wifisensemobile.data
 
 import androidx.room.withTransaction
+import com.example.wifisensemobile.database.PointReadingEntity
 import com.example.wifisensemobile.database.SurveyEntity
 import com.example.wifisensemobile.database.SurveyPointEntity
 import com.example.wifisensemobile.database.SurveyWallEntity
 import com.example.wifisensemobile.database.WifiDatabase
+import com.example.wifisensemobile.heatmap.ApReading
 import com.example.wifisensemobile.heatmap.Point2
 import com.example.wifisensemobile.heatmap.Room
 import com.example.wifisensemobile.heatmap.SurveyPoint
@@ -52,13 +54,15 @@ class SurveyRepository(private val db: WifiDatabase) {
                 hotspotSsid = hotspotSsid, hotspotBssid = hotspotBssid, createdAt = System.currentTimeMillis()
             )
         )
+        dao.deleteReadings(surveyId)
         dao.deletePoints(surveyId)
-        dao.insertPoints(points.map {
-            SurveyPointEntity(
+        for (it in points) {
+            val pointId = dao.insertPoint(SurveyPointEntity(
                 surveyId = surveyId, x = it.x, y = it.y, rssi = it.rssi, recordedAt = System.currentTimeMillis(),
                 bssid = it.bssid, band = it.band, source = it.source, sampleCount = it.sampleCount, stdDev = it.stdDev
-            )
-        })
+            ))
+            if (it.aps.isNotEmpty()) dao.insertReadings(it.aps.map { a -> PointReadingEntity(pointId = pointId, bssid = a.bssid, ssid = a.ssid, band = a.band, rssi = a.rssi) })
+        }
         dao.deleteWalls(surveyId)
         dao.insertWalls(walls.map { SurveyWallEntity(surveyId = surveyId, x1 = it.x1, y1 = it.y1, x2 = it.x2, y2 = it.y2, material = it.material.name) })
         surveyId
@@ -66,12 +70,16 @@ class SurveyRepository(private val db: WifiDatabase) {
 
     suspend fun load(id: Long): LoadedSurvey? {
         val sv = dao.survey(id) ?: return null
+        val readings = dao.readings(id).groupBy { it.pointId }
         return LoadedSurvey(
             sv.name, Room(sv.widthM, sv.lengthM), Point2(sv.hotspotX, sv.hotspotY), sv.hotspotSsid, sv.hotspotBssid,
-            dao.points(id).map { SurveyPoint(it.x, it.y, it.rssi, it.stdDev, it.sampleCount, it.source, it.bssid, it.band) },
+            dao.points(id).map {
+                SurveyPoint(it.x, it.y, it.rssi, it.stdDev, it.sampleCount, it.source, it.bssid, it.band,
+                    readings[it.id].orEmpty().map { r -> ApReading(r.bssid, r.ssid, r.band, r.rssi) })
+            },
             dao.walls(id).map { Wall(it.x1, it.y1, it.x2, it.y2, WallMaterial.parse(it.material)) }
         )
     }
 
-    suspend fun delete(id: Long) = db.withTransaction { dao.deletePoints(id); dao.deleteWalls(id); dao.deleteSurvey(id) }
+    suspend fun delete(id: Long) = db.withTransaction { dao.deleteReadings(id); dao.deletePoints(id); dao.deleteWalls(id); dao.deleteSurvey(id) }
 }

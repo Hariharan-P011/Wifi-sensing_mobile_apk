@@ -25,7 +25,9 @@ data class SurveyPoint(
     val sampleCount: Int = 1,
     val source: String? = null,
     val bssid: String? = null,
-    val band: String? = null
+    val band: String? = null,
+    /** Every AP heard at this point (scan readings only). */
+    val aps: List<ApReading> = emptyList()
 ) {
     val pos: Point2 get() = Point2(x, y)
 }

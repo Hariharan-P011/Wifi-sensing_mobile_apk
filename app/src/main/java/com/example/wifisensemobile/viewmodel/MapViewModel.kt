@@ -7,6 +7,8 @@ import com.example.wifisensemobile.data.ScanRepository
 import com.example.wifisensemobile.data.ScanUiState
 import com.example.wifisensemobile.data.SurveyRepository
 import com.example.wifisensemobile.data.formatMetres
+import com.example.wifisensemobile.heatmap.ApMap
+import com.example.wifisensemobile.heatmap.ApMaps
 import com.example.wifisensemobile.heatmap.HeatGrid
 import com.example.wifisensemobile.heatmap.HeatmapModel
 import com.example.wifisensemobile.heatmap.Point2
@@ -25,6 +27,9 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
+const val LAYER_HOTSPOT = "hotspot"
+const val LAYER_BEST = "best"
+
 enum class SurveyStage { ROOM, HOTSPOT, MEASURE }
 
 data class SurveyUiState(
@@ -42,6 +47,11 @@ data class SurveyUiState(
     val showValues: Boolean = true,
     val grid: HeatGrid? = null,
     val fit: WallFit? = null,
+    /** Interpolated maps of the other APs heard during the walk (scan readings only). */
+    val apMaps: List<ApMap> = emptyList(),
+    /** Which map is drawn: [LAYER_HOTSPOT], [LAYER_BEST] or a BSSID from [apMaps]. */
+    val layer: String = LAYER_HOTSPOT,
+    val bandFilter: String? = null,
     val fieldError: String? = null,
     val walls: List<Wall> = emptyList(),
     /** Add-wall mode: two taps on the plan, then a material. */
@@ -90,7 +100,7 @@ class MapViewModel(
     fun confirmHotspot() {
         val s = _survey.value
         if (s.hotspotPos == null || s.hotspotBssid.isBlank()) return
-        _survey.update { it.copy(stage = SurveyStage.MEASURE, points = emptyList(), grid = null, fit = null, savedSurveyId = null,
+        _survey.update { it.copy(stage = SurveyStage.MEASURE, points = emptyList(), grid = null, fit = null, apMaps = emptyList(), layer = LAYER_HOTSPOT, savedSurveyId = null,
             message = "Stand somewhere in the room and tap that spot on the plan.") }
     }
 
@@ -166,6 +176,10 @@ class MapViewModel(
         viewModelScope.launch { persist() }
     }
 
+    fun selectLayer(layer: String) = _survey.update { it.copy(layer = layer) }
+
+    fun setBandFilter(band: String?) = _survey.update { it.copy(bandFilter = band) }
+
     fun setShowValues(v: Boolean) = _survey.update { it.copy(showValues = v) }
 
     fun newSurvey() { _survey.value = SurveyUiState() }
@@ -174,9 +188,12 @@ class MapViewModel(
     private fun SurveyUiState.remodel(): SurveyUiState {
         val r = room
         val hs = hotspotPos
-        if (r == null || hs == null || points.size < HeatmapModel.MIN_POINTS_FOR_MAP) return copy(grid = null, fit = null)
+        if (r == null || hs == null) return copy(grid = null, fit = null, apMaps = emptyList())
+        val others = ApMaps.others(r, points, hotspotBssid)
+        val layer = if (layer == LAYER_HOTSPOT || layer == LAYER_BEST || others.any { it.bssid == layer }) layer else LAYER_HOTSPOT
+        if (points.size < HeatmapModel.MIN_POINTS_FOR_MAP) return copy(grid = null, fit = null, apMaps = others, layer = layer)
         val m = WallModel.build(r, hs, points, walls)
-        return copy(grid = m.grid, fit = m.fit)
+        return copy(grid = m.grid, fit = m.fit, apMaps = others, layer = layer)
     }
 
     // ---------------------------------------------------------------- storage

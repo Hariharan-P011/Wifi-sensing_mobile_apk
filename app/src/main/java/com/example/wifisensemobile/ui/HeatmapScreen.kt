@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
@@ -19,6 +20,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -33,10 +35,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.wifisensemobile.heatmap.ApMap
+import com.example.wifisensemobile.heatmap.ApMaps
 import com.example.wifisensemobile.heatmap.CoverageVerdict
 import com.example.wifisensemobile.heatmap.HeatColors
 import com.example.wifisensemobile.heatmap.HeatmapModel
@@ -48,6 +53,8 @@ import kotlin.math.roundToInt
 import com.example.wifisensemobile.model.WifiNetwork
 import com.example.wifisensemobile.data.SavedSurvey
 import com.example.wifisensemobile.data.ScanUiState
+import com.example.wifisensemobile.viewmodel.LAYER_BEST
+import com.example.wifisensemobile.viewmodel.LAYER_HOTSPOT
 import com.example.wifisensemobile.viewmodel.SurveyStage
 import com.example.wifisensemobile.viewmodel.SurveyUiState
 import com.example.wifisensemobile.viewmodel.MapViewModel
@@ -165,11 +172,7 @@ private fun LazyListScope.measureStep(vm: MapViewModel, s: SurveyUiState) {
             )
             if (s.measuring) LinearProgressIndicator(Modifier.fillMaxWidth())
             if (s.message.isNotBlank()) Text(s.message, style = MaterialTheme.typography.bodySmall, color = Teal)
-            Box {
-                RoomCanvas(room, s.hotspotPos, s.points, s.grid, s.showValues, onTap = vm::tapPlan,
-                    walls = s.walls, wallLabels = wallLabels(s), draftStart = s.wallStart, draftEnd = s.wallEnd)
-            }
-            if (s.grid != null) Legend() else Hint("Tap $need different spots (near, middle and far from the hotspot works best) and the full-room map is drawn.")
+            LayerView(vm, s, room, need)
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Checkbox(checked = s.showValues, onCheckedChange = vm::setShowValues)
                 Text("Show values")
@@ -228,6 +231,65 @@ private fun CoveragePanel(room: Room, s: SurveyUiState) {
         StatRow("Weakest spot", "${"%.0f".format(summary.weakestRssi)} dBm at (${"%.1f".format(summary.weakest.x)}, ${"%.1f".format(summary.weakest.y)}) m")
         StatRow("Strongest", "${"%.0f".format(summary.strongestRssi)} dBm")
         Hint("Areas far from every reading are estimated, so add more readings in weak corners to firm up the map.")
+    }
+}
+
+private val apPalette = listOf(
+    Color(0xFFFF8A3D), Color(0xFF3DDCFF), Color(0xFFB66DFF), Color(0xFF7CFF6B),
+    Color(0xFFFF5C8A), Color(0xFFFFE14D), Color(0xFF5C7CFF), Color(0xFF2DD4A8), Color(0xFFD0D0D0)
+)
+
+/** The plan with its layer picker (surveyed hotspot, other APs, best AP) and the matching legend. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun LayerView(vm: MapViewModel, s: SurveyUiState, room: Room, need: Int) {
+    val hotspotMap = s.grid?.let { g ->
+        val band = s.points.firstOrNull { it.bssid.equals(s.hotspotBssid, true) }?.band.orEmpty()
+        ApMap(s.hotspotBssid, s.hotspotSsid, band, g, true, s.points.size)
+    }
+    val all = listOfNotNull(hotspotMap) + s.apMaps
+    val bands = all.map { it.band }.filter { it.isNotBlank() }.distinct()
+    val inBest = all.filter { s.bandFilter == null || it.band == s.bandFilter }
+    val best = remember(s.grid, s.apMaps, s.bandFilter, s.hotspotBssid) { ApMaps.best(inBest) }
+    val showBest = s.layer == LAYER_BEST && best != null
+    val other = s.apMaps.firstOrNull { it.bssid == s.layer }
+    val grid = when {
+        showBest -> best!!.grid
+        other != null -> other.grid
+        else -> s.grid
+    }
+    if (s.apMaps.isNotEmpty()) {
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FilterChip(s.layer == LAYER_HOTSPOT, { vm.selectLayer(LAYER_HOTSPOT) }, { Text("${s.hotspotSsid.ifBlank { "Hotspot" }} (surveyed)") })
+            s.apMaps.forEach { m -> FilterChip(s.layer == m.bssid, { vm.selectLayer(m.bssid) }, { Text(m.name) }) }
+            FilterChip(s.layer == LAYER_BEST, { vm.selectLayer(LAYER_BEST) }, { Text("Best AP here") })
+        }
+        if (s.layer == LAYER_BEST && bands.size > 1) FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FilterChip(s.bandFilter == null, { vm.setBandFilter(null) }, { Text("All bands") })
+            bands.forEach { b -> FilterChip(s.bandFilter == b, { vm.setBandFilter(b) }, { Text(b) }) }
+        }
+    }
+    RoomCanvas(room, s.hotspotPos, s.points, grid, s.showValues, onTap = vm::tapPlan,
+        walls = s.walls, wallLabels = wallLabels(s), draftStart = s.wallStart, draftEnd = s.wallEnd,
+        cellColor = if (showBest) { c, r ->
+            val g = best!!.grid
+            lerp(Color(0xFF0B1A24), apPalette[best.apAt(c, r) % apPalette.size], (0.3f + 0.7f * ((g.at(c, r) + 90.0) / 50.0).coerceIn(0.0, 1.0)).toFloat())
+        } else null)
+    when {
+        showBest -> {
+            best!!.maps.forEachIndexed { i, m ->
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Box(Modifier.size(12.dp).background(apPalette[i % apPalette.size], RoundedCornerShape(3.dp)))
+                    Text("${m.name}${if (m.modelled) " (surveyed)" else ""}: strongest on ${best.sharePercent(i)}% of the room", style = MaterialTheme.typography.bodySmall)
+                }
+            }
+            Hint("Colour shows which AP is strongest; brighter means a stronger signal. Other APs are interpolated from their own readings only.")
+        }
+        grid == null -> Hint("Tap $need different spots (near, middle and far from the hotspot works best) and the full-room map is drawn.")
+        else -> {
+            Legend()
+            if (other != null) Hint("${other.name}: its position is unknown, so this is interpolated from ${other.readings} readings only (no wall model). Indicative.")
+        }
     }
 }
 

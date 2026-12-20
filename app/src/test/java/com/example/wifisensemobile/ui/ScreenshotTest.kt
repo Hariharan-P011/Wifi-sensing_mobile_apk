@@ -22,6 +22,7 @@ import com.example.wifisensemobile.database.WifiDatabase
 import com.example.wifisensemobile.drone.DroneDetector
 import com.example.wifisensemobile.heatmap.Point2
 import com.example.wifisensemobile.heatmap.Room as RoomSize
+import com.example.wifisensemobile.heatmap.ApReading
 import com.example.wifisensemobile.heatmap.FittedWall
 import com.example.wifisensemobile.heatmap.SurveyPoint
 import com.example.wifisensemobile.heatmap.WallFit
@@ -30,6 +31,7 @@ import com.example.wifisensemobile.heatmap.WallMaterial
 import com.example.wifisensemobile.model.Band
 import com.example.wifisensemobile.model.WifiNetwork
 import com.example.wifisensemobile.scanner.WifiScanner
+import com.example.wifisensemobile.viewmodel.LAYER_BEST
 import com.example.wifisensemobile.viewmodel.MapViewModel
 import com.example.wifisensemobile.viewmodel.SurveyStage
 import com.github.takahirom.roborazzi.captureRoboImage
@@ -106,6 +108,8 @@ class ScreenshotTest {
 
     @Test fun mapLight() { val vm = mapViewModel(); shot("map", false) { MapContent(vm) } }
     @Test fun mapDark() { val vm = mapViewModel(); shot("map", true) { MapContent(vm) } }
+    @Test fun mapBestApLight() { val vm = mapViewModel(); vm.selectLayer(LAYER_BEST); shot("map-best", false) { MapContent(vm) } }
+    @Test fun mapBestApDark() { val vm = mapViewModel(); vm.selectLayer(LAYER_BEST); shot("map-best", true) { MapContent(vm) } }
 
     @Test fun modelPanelLight() = shot("model", false) { ModelPanel(weakFit) }
     @Test fun modelPanelDark() = shot("model", true) { ModelPanel(weakFit) }
@@ -138,7 +142,9 @@ class ScreenshotTest {
             0.5 to 0.5, 1.0 to 3.5, 2.5 to 2.0, 3.0 to 0.8, 3.5 to 3.4, 4.5 to 2.0, 5.2 to 0.7, 5.4 to 3.5
         ).map { (x, y) ->
             val d = maxOf(0.5, Point2(x, y).distanceTo(hotspot))
-            SurveyPoint(x, y, -35.0 - 25.0 * Math.log10(d), stdDev = if (x > 5.3) 6.0 else 1.5, sampleCount = 6)
+            SurveyPoint(x, y, -35.0 - 25.0 * Math.log10(d), stdDev = if (x > 5.3) 6.0 else 1.5, sampleCount = 6,
+                aps = listOf(ApReading("aa:bb:cc:00:00:02", "Neighbour", "5 GHz", (-92.0 + 8.5 * x).toInt()),
+                    ApReading("aa:bb:cc:00:00:01", "HomeNet", "2.4 GHz", -40)))
         }
         val walls = listOf(Wall(2.0, 0.0, 2.0, 2.6, WallMaterial.DRYWALL), Wall(4.2, 1.2, 4.2, 4.0, WallMaterial.BRICK))
         val id = runBlocking { surveys.save(null, RoomSize(6.0, 4.0), hotspot, "HomeNet", "aa:bb:cc:00:00:01", points, walls) }

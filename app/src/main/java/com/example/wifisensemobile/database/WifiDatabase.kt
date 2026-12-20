@@ -73,6 +73,17 @@ data class SurveyWallEntity(
     val material: String
 )
 
+/** Every AP heard at one survey point (saved for scan-based readings). */
+@Entity(tableName = "point_readings")
+data class PointReadingEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val pointId: Long,
+    val bssid: String,
+    val ssid: String,
+    val band: String,
+    val rssi: Int
+)
+
 @Dao
 interface WifiScanDao {
     @Insert suspend fun insertAll(rows: List<WifiScanEntity>)
@@ -87,7 +98,14 @@ interface WifiScanDao {
 @Dao
 interface SurveyDao {
     @Insert suspend fun insertSurvey(survey: SurveyEntity): Long
-    @Insert suspend fun insertPoints(points: List<SurveyPointEntity>)
+    @Insert suspend fun insertPoint(point: SurveyPointEntity): Long
+    @Insert suspend fun insertReadings(readings: List<PointReadingEntity>)
+
+    @Query("SELECT r.* FROM point_readings r JOIN survey_points p ON r.pointId = p.id WHERE p.surveyId = :id")
+    suspend fun readings(id: Long): List<PointReadingEntity>
+
+    @Query("DELETE FROM point_readings WHERE pointId IN (SELECT id FROM survey_points WHERE surveyId = :id)")
+    suspend fun deleteReadings(id: Long)
 
     @Query("UPDATE surveys SET name = :name WHERE id = :id")
     suspend fun rename(id: Long, name: String)
@@ -122,8 +140,8 @@ interface SurveyDao {
 data class PointCount(val surveyId: Long, val count: Int)
 
 @Database(
-    entities = [WifiScanEntity::class, SurveyEntity::class, SurveyPointEntity::class, SurveyWallEntity::class],
-    version = 4,
+    entities = [WifiScanEntity::class, SurveyEntity::class, SurveyPointEntity::class, SurveyWallEntity::class, PointReadingEntity::class],
+    version = 5,
     exportSchema = true
 )
 abstract class WifiDatabase : RoomDatabase() {
@@ -152,6 +170,16 @@ abstract class WifiDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_4_5 = object : Migration(4, 5) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `point_readings` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
+                        "`pointId` INTEGER NOT NULL, `bssid` TEXT NOT NULL, `ssid` TEXT NOT NULL, " +
+                        "`band` TEXT NOT NULL, `rssi` INTEGER NOT NULL)"
+                )
+            }
+        }
+
         @Volatile private var instance: WifiDatabase? = null
 
         fun getInstance(context: Context): WifiDatabase =
@@ -160,7 +188,7 @@ abstract class WifiDatabase : RoomDatabase() {
                     context.applicationContext,
                     WifiDatabase::class.java,
                     "wifisense_mobile.db"
-                ).addMigrations(MIGRATION_2_3, MIGRATION_3_4).build().also { instance = it }
+                ).addMigrations(MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5).build().also { instance = it }
             }
     }
 }

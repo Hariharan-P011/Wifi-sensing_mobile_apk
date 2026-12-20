@@ -11,6 +11,7 @@ import com.example.wifisensemobile.database.WifiScanDao
 import com.example.wifisensemobile.database.WifiScanEntity
 import com.example.wifisensemobile.drone.DroneDetector
 import com.example.wifisensemobile.drone.DroneFinding
+import com.example.wifisensemobile.heatmap.ApReading
 import com.example.wifisensemobile.heatmap.ReadingStatistics
 import com.example.wifisensemobile.heatmap.SurveyPoint
 import com.example.wifisensemobile.model.Band
@@ -195,13 +196,16 @@ class ScanRepository(
             scanner.requestScan()
             wait.await()
         }
-        val hit = scanner.readLatestResults().firstOrNull { it.bssid.equals(bssid, true) } ?: return null
+        val all = scanner.readLatestResults()
+        val hit = all.firstOrNull { it.bssid.equals(bssid, true) } ?: return null
+        // Keep every AP heard here, so the same walk also maps the other networks.
+        val aps = all.distinctBy { it.bssid.lowercase() }.map { ApReading(it.bssid, it.ssid, it.band.label, it.rssi) }
         val note = when (fresh) {
             true -> "(fresh scan)"
             false -> "(Android reused cached results, so this may lag a little)"
             null -> "(scan timed out, using cached results)"
         }
-        return HotspotReading(SurveyPoint(0.0, 0.0, hit.rssi.toDouble(), null, 1, "scan", hit.bssid, hit.band.label), note)
+        return HotspotReading(SurveyPoint(0.0, 0.0, hit.rssi.toDouble(), null, 1, "scan", hit.bssid, hit.band.label, aps), note)
     }
 
     private companion object {

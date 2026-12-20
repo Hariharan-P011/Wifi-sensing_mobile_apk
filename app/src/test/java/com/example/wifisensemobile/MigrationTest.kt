@@ -4,6 +4,7 @@ import android.content.Context
 import android.database.sqlite.SQLiteDatabase
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
+import com.example.wifisensemobile.database.PointReadingEntity
 import com.example.wifisensemobile.database.SurveyWallEntity
 import com.example.wifisensemobile.database.WifiDatabase
 import kotlinx.coroutines.runBlocking
@@ -49,7 +50,7 @@ class MigrationTest {
         }
 
         val db = Room.databaseBuilder(ctx, WifiDatabase::class.java, DB)
-            .addMigrations(WifiDatabase.MIGRATION_2_3, WifiDatabase.MIGRATION_3_4)
+            .addMigrations(WifiDatabase.MIGRATION_2_3, WifiDatabase.MIGRATION_3_4, WifiDatabase.MIGRATION_4_5)
             .allowMainThreadQueries()
             .build()
         try {
@@ -70,6 +71,10 @@ class MigrationTest {
                 assertEquals(0, dao.walls(1).size)
                 dao.insertWalls(listOf(SurveyWallEntity(surveyId = 1, x1 = 0.0, y1 = 1.0, x2 = 2.0, y2 = 1.0, material = "BRICK")))
                 assertEquals("BRICK", dao.walls(1).single().material)
+                // v5: per-point AP readings
+                assertEquals(0, dao.readings(1).size)
+                dao.insertReadings(listOf(PointReadingEntity(pointId = 1, bssid = "11:22", ssid = "Other", band = "5 GHz", rssi = -70)))
+                assertEquals(-70, dao.readings(1).single().rssi)
             }
         } finally {
             db.close()

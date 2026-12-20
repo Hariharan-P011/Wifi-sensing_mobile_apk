@@ -41,6 +41,8 @@ fun RoomCanvas(
     wallLabels: List<String> = emptyList(),
     draftStart: Point2? = null,
     draftEnd: Point2? = null,
+    /** Overrides the heat colour of a cell (col, row); used by the best-AP layer. */
+    cellColor: ((Int, Int) -> Color)? = null,
     modifier: Modifier = Modifier
 ) {
     val measurer = rememberTextMeasurer()
@@ -73,7 +75,7 @@ fun RoomCanvas(
             val cell = grid.cellM.toFloat() * s
             for (r in 0 until grid.rows) for (c in 0 until grid.cols) {
                 drawRect(
-                    Color(HeatColors.argb(grid.at(c, r))),
+                    cellColor?.invoke(c, r) ?: Color(HeatColors.argb(grid.at(c, r))),
                     Offset(ox + c * cell, oy + r * cell),
                     Size(cell + 1f, cell + 1f)
                 )
