@@ -156,7 +156,7 @@ private fun PeerRow(p: PeerView, index: Int, nowMs: Long, a: HostActions) {
             when (p.status) {
                 PeerStatus.PENDING -> {
                     Text("Wants to join. Check that ${p.digits} is also on that phone, then approve.", style = MaterialTheme.typography.bodyMedium, color = Amber)
-                    Row(horizontalArrangement = Arrangement.spacedBy(Dimens.s)) {
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(Dimens.s)) {
                         Button(onClick = { a.onApprove(p.peer) }) { Text("Digits match: Approve") }
                         OutlinedButton(onClick = { a.onReject(p.peer) }) { Text("Reject") }
                     }

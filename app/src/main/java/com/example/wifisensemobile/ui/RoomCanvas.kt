@@ -156,13 +156,15 @@ fun RoomCanvas(
         overlay.targets.forEach {
             val c = px(it.pos)
             drawCircle(it.color, 20f, c, style = Stroke(5f, pathEffect = PathEffect.dashPathEffect(floatArrayOf(10f, 8f))))
-            drawText(measurer, "go: ${it.label}", Offset(c.x - 18f, c.y + 24f), label.copy(color = it.color))
+            val tl = measurer.measure("go: ${it.label}", label.copy(color = it.color), softWrap = false)      // measured unconstrained: no crash near the edge
+            drawText(tl, topLeft = Offset((c.x - 18f).coerceIn(0f, (size.width - tl.size.width).coerceAtLeast(0f)), c.y + 24f))
         }
         overlay.devices.forEach {
             val c = px(it.pos)
             drawCircle(Color.White, 15f, c)
             drawCircle(it.color, 11f, c)
-            drawText(measurer, it.label, Offset(c.x + 16f, c.y - 8f), label.copy(color = it.color))
+            val tl = measurer.measure(it.label, label.copy(color = it.color), softWrap = false)
+            drawText(tl, topLeft = Offset((c.x + 16f).coerceAtMost((size.width - tl.size.width).coerceAtLeast(0f)), c.y - 8f))
         }
         overlay.pending?.let { drawCircle(amber, 16f, px(it), style = Stroke(4f)) }
         overlay.liveDot?.let {
