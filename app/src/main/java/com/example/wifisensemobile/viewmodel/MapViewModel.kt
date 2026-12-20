@@ -1,0 +1,161 @@
+package com.example.wifisensemobile.viewmodel
+
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import com.example.wifisensemobile.data.SavedSurvey
+import com.example.wifisensemobile.data.ScanRepository
+import com.example.wifisensemobile.data.ScanUiState
+import com.example.wifisensemobile.data.SurveyRepository
+import com.example.wifisensemobile.data.formatMetres
+import com.example.wifisensemobile.heatmap.HeatGrid
+import com.example.wifisensemobile.heatmap.HeatmapModel
+import com.example.wifisensemobile.heatmap.Point2
+import com.example.wifisensemobile.heatmap.Room
+import com.example.wifisensemobile.heatmap.SurveyPoint
+import com.example.wifisensemobile.model.WifiNetwork
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+
+enum class SurveyStage { ROOM, HOTSPOT, MEASURE }
+
+data class SurveyUiState(
+    val stage: SurveyStage = SurveyStage.ROOM,
+    val widthText: String = "",
+    val lengthText: String = "",
+    val room: Room? = null,
+    val hotspotPos: Point2? = null,
+    val hotspotSsid: String = "",
+    val hotspotBssid: String = "",
+    val points: List<SurveyPoint> = emptyList(),
+    val measuring: Boolean = false,
+    val message: String = "",
+    val savedSurveyId: Long? = null,
+    val showValues: Boolean = true,
+    val grid: HeatGrid? = null,
+    val fieldError: String? = null
+)
+
+/** The Map tab: room survey wizard, measuring, and saved surveys. */
+class MapViewModel(
+    private val scans: ScanRepository,
+    private val surveys: SurveyRepository
+) : ViewModel() {
+    val scan: StateFlow<ScanUiState> = scans.state
+
+    private val _survey = MutableStateFlow(SurveyUiState())
+    val survey: StateFlow<SurveyUiState> = _survey.asStateFlow()
+
+    val savedSurveys: StateFlow<List<SavedSurvey>> =
+        surveys.saved.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+
+    // ---------------------------------------------------------------- room
+
+    fun setRoomText(width: String? = null, length: String? = null) =
+        _survey.update { it.copy(widthText = width ?: it.widthText, lengthText = length ?: it.lengthText, fieldError = null) }
+
+    fun confirmRoom() {
+        val w = _survey.value.widthText.replace(',', '.').toDoubleOrNull()
+        val l = _survey.value.lengthText.replace(',', '.').toDoubleOrNull()
+        if (w == null || l == null || w !in 1.0..200.0 || l !in 1.0..200.0) {
+            _survey.update { it.copy(fieldError = "Enter both sizes in metres, between 1 and 200.") }
+            return
+        }
+        _survey.update { it.copy(room = Room(w, l), stage = SurveyStage.HOTSPOT, fieldError = null, message = "") }
+    }
+
+    // ---------------------------------------------------------------- hotspot
+
+    fun placeHotspot(pos: Point2) = _survey.update { it.copy(hotspotPos = pos) }
+
+    fun chooseHotspotNetwork(n: WifiNetwork) {
+        _survey.update { it.copy(hotspotSsid = n.ssid, hotspotBssid = n.bssid) }
+        scans.setMyHotspot(n.bssid)
+    }
+
+    fun confirmHotspot() {
+        val s = _survey.value
+        if (s.hotspotPos == null || s.hotspotBssid.isBlank()) return
+        _survey.update { it.copy(stage = SurveyStage.MEASURE, points = emptyList(), grid = null, savedSurveyId = null,
+            message = "Stand somewhere in the room and tap that spot on the plan.") }
+    }
+
+    fun backTo(stage: SurveyStage) = _survey.update { it.copy(stage = stage, message = "") }
+
+    // ---------------------------------------------------------------- measuring
+
+    /** Reads the hotspot's signal at [pos] (see [ScanRepository.readHotspotRssi]) and saves the survey. */
+    fun measureAt(pos: Point2) {
+        val s = _survey.value
+        if (s.measuring || s.room == null || s.hotspotBssid.isBlank()) return
+        if (!scans.hasPermission()) { _survey.update { it.copy(message = "Grant location permission first (tap Scan on the Networks tab).") }; return }
+        _survey.update { it.copy(measuring = true, message = "Measuring at (${formatMetres(pos.x)}, ${formatMetres(pos.y)}) m. Hold still...") }
+        viewModelScope.launch {
+            val rssi = scans.readHotspotRssi(s.hotspotBssid)
+            if (rssi == null) {
+                _survey.update { it.copy(measuring = false,
+                    message = "Could not see ${s.hotspotSsid.ifBlank { "the hotspot" }} from here. Is it on, and is Location enabled?") }
+                return@launch
+            }
+            val (value, note) = rssi
+            _survey.update {
+                val pts = it.points + SurveyPoint(pos.x, pos.y, value)
+                it.copy(measuring = false, points = pts, grid = gridFor(it, pts),
+                    message = "Done: ${"%.1f".format(value)} dBm at (${formatMetres(pos.x)}, ${formatMetres(pos.y)}) m. $note" +
+                        if (pts.size < HeatmapModel.MIN_POINTS_FOR_MAP) " ${HeatmapModel.MIN_POINTS_FOR_MAP - pts.size} more to build the map." else "")
+            }
+            persist()
+        }
+    }
+
+    fun deleteLast() {
+        _survey.update { val p = it.points.dropLast(1); it.copy(points = p, grid = gridFor(it, p), message = "Removed the last reading.") }
+        viewModelScope.launch { persist() }
+    }
+
+    fun resetWalk() {
+        _survey.update { it.copy(points = emptyList(), grid = null, message = "Walk reset. Tap a spot to start again.") }
+        viewModelScope.launch { persist() }
+    }
+
+    fun setShowValues(v: Boolean) = _survey.update { it.copy(showValues = v) }
+
+    fun newSurvey() { _survey.value = SurveyUiState() }
+
+    private fun gridFor(s: SurveyUiState, pts: List<SurveyPoint>): HeatGrid? {
+        val room = s.room ?: return null
+        val hs = s.hotspotPos ?: return null
+        return if (pts.size >= HeatmapModel.MIN_POINTS_FOR_MAP) HeatmapModel.grid(room, hs, pts) else null
+    }
+
+    // ---------------------------------------------------------------- storage
+
+    private suspend fun persist() {
+        val s = _survey.value
+        val room = s.room ?: return
+        val hs = s.hotspotPos ?: return
+        val id = surveys.save(s.savedSurveyId, room, hs, s.hotspotSsid, s.hotspotBssid, s.points)
+        if (s.savedSurveyId == null) _survey.update { it.copy(savedSurveyId = id) }
+    }
+
+    fun loadSurvey(id: Long) = viewModelScope.launch {
+        val sv = surveys.load(id) ?: return@launch
+        _survey.value = SurveyUiState(
+            stage = SurveyStage.MEASURE, widthText = formatMetres(sv.room.widthM), lengthText = formatMetres(sv.room.lengthM),
+            room = sv.room, hotspotPos = sv.hotspotPos, hotspotSsid = sv.hotspotSsid, hotspotBssid = sv.hotspotBssid,
+            points = sv.points, savedSurveyId = id,
+            grid = if (sv.points.size >= HeatmapModel.MIN_POINTS_FOR_MAP) HeatmapModel.grid(sv.room, sv.hotspotPos, sv.points) else null,
+            message = "Loaded ${sv.name}. Tap the plan to add more readings."
+        )
+        scans.setMyHotspot(sv.hotspotBssid)
+    }
+
+    fun deleteSurvey(id: Long) = viewModelScope.launch {
+        surveys.delete(id)
+        if (_survey.value.savedSurveyId == id) _survey.value = SurveyUiState()
+    }
+}

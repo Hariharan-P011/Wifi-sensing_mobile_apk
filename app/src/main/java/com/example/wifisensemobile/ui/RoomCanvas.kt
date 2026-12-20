@@ -45,6 +45,8 @@ fun RoomCanvas(
         return Triple(s, (w - room.widthM.toFloat() * s) / 2f, (h - room.lengthM.toFloat() * s) / 2f)
     }
 
+    val teal = Teal
+    val amber = Amber
     Canvas(
         modifier.fillMaxWidth().aspectRatio(aspect).pointerInput(room) {
             detectTapGestures { tap ->
@@ -77,7 +79,7 @@ fun RoomCanvas(
             m = 1
             while (m < room.lengthM) { drawLine(Color(0x22FFFFFF), Offset(ox, oy + m * s), Offset(ox + roomW, oy + m * s)); m++ }
         }
-        drawRect(Teal, Offset(ox, oy), Size(roomW, roomH), style = Stroke(3f))
+        drawRect(teal, Offset(ox, oy), Size(roomW, roomH), style = Stroke(3f))
 
         val label = TextStyle(color = Color.White, fontSize = 11.sp)
         if (hotspot != null) {
@@ -96,7 +98,7 @@ fun RoomCanvas(
             val h = px(hotspot)
             drawCircle(Color.Black, 15f, h)
             drawCircle(Color.White, 11f, h)
-            drawCircle(Amber, 6f, h)
+            drawCircle(amber, 6f, h)
             drawText(measurer, "Hotspot", Offset((h.x + 16f).coerceAtMost(size.width - 60f), h.y - 8f), label)
         }
     }

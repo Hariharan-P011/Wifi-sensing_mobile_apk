@@ -40,14 +40,14 @@ import com.example.wifisensemobile.heatmap.HeatColors
 import com.example.wifisensemobile.heatmap.HeatmapModel
 import com.example.wifisensemobile.heatmap.Room
 import com.example.wifisensemobile.model.WifiNetwork
-import com.example.wifisensemobile.viewmodel.SavedSurvey
-import com.example.wifisensemobile.viewmodel.ScanUiState
+import com.example.wifisensemobile.data.SavedSurvey
+import com.example.wifisensemobile.data.ScanUiState
 import com.example.wifisensemobile.viewmodel.SurveyStage
 import com.example.wifisensemobile.viewmodel.SurveyUiState
-import com.example.wifisensemobile.viewmodel.WifiSenseViewModel
+import com.example.wifisensemobile.viewmodel.MapViewModel
 
 @Composable
-fun HeatmapScreen(vm: WifiSenseViewModel, scan: ScanUiState, survey: SurveyUiState, saved: List<SavedSurvey>, onScan: () -> Unit) {
+fun HeatmapScreen(vm: MapViewModel, scan: ScanUiState, survey: SurveyUiState, saved: List<SavedSurvey>, onScan: () -> Unit) {
     LazyColumn(
         Modifier.fillMaxSize().padding(horizontal = 16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
@@ -72,7 +72,7 @@ fun HeatmapScreen(vm: WifiSenseViewModel, scan: ScanUiState, survey: SurveyUiSta
     }
 }
 
-private fun LazyListScope.roomStep(vm: WifiSenseViewModel, s: SurveyUiState, saved: List<SavedSurvey>) {
+private fun LazyListScope.roomStep(vm: MapViewModel, s: SurveyUiState, saved: List<SavedSurvey>) {
     item {
         Panel("Room size") {
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -104,7 +104,7 @@ private fun LazyListScope.roomStep(vm: WifiSenseViewModel, s: SurveyUiState, sav
     }
 }
 
-private fun LazyListScope.hotspotStep(vm: WifiSenseViewModel, scan: ScanUiState, s: SurveyUiState, onScan: () -> Unit) {
+private fun LazyListScope.hotspotStep(vm: MapViewModel, scan: ScanUiState, s: SurveyUiState, onScan: () -> Unit) {
     val room = s.room ?: return
     item {
         Panel("1. Tap where the hotspot stands") {
@@ -147,7 +147,7 @@ private fun HotspotChoice(n: WifiNetwork, selected: Boolean, onClick: () -> Unit
     }
 }
 
-private fun LazyListScope.measureStep(vm: WifiSenseViewModel, s: SurveyUiState) {
+private fun LazyListScope.measureStep(vm: MapViewModel, s: SurveyUiState) {
     val room = s.room ?: return
     val need = HeatmapModel.MIN_POINTS_FOR_MAP
     item {

@@ -5,30 +5,36 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.activity.viewModels
 import com.example.wifisensemobile.scanner.WifiScanner
 import com.example.wifisensemobile.ui.WifiSenseApp
 import com.example.wifisensemobile.ui.WifiSenseTheme
-import com.example.wifisensemobile.viewmodel.WifiSenseViewModel
+import com.example.wifisensemobile.viewmodel.appViewModelFactory
 
 class MainActivity : ComponentActivity() {
-    private val vm: WifiSenseViewModel by viewModels()
+    private val container get() = (application as WifiSenseApplication).container
+    private val scans get() = container.scanRepository
 
     private val permissionLauncher =
         registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
-            if (vm.hasPermission()) vm.scanNow() else vm.onPermissionDenied()
+            if (scans.hasPermission()) scans.scanNow() else scans.onPermissionDenied()
         }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        val factory = appViewModelFactory(container)
         setContent {
-            WifiSenseTheme { WifiSenseApp(vm, onScan = ::requestScan) }
+            WifiSenseTheme { WifiSenseApp(factory, onScan = ::requestScan) }
         }
-        if (!vm.hasPermission()) permissionLauncher.launch(WifiScanner.requiredPermissions())
+        if (!scans.hasPermission()) permissionLauncher.launch(WifiScanner.requiredPermissions())
+    }
+
+    override fun onDestroy() {
+        super.onDestroy()
+        if (isFinishing) scans.shutdown()
     }
 
     private fun requestScan() {
-        if (vm.hasPermission()) vm.scanNow() else permissionLauncher.launch(WifiScanner.requiredPermissions())
+        if (scans.hasPermission()) scans.scanNow() else permissionLauncher.launch(WifiScanner.requiredPermissions())
     }
 }

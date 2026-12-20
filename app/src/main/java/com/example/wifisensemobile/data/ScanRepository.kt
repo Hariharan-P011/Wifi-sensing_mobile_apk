@@ -1,0 +1,198 @@
+package com.example.wifisensemobile.data
+
+import android.content.Context
+import android.location.LocationManager
+import android.os.Build
+import com.example.wifisensemobile.congestion.ChannelCongestion
+import com.example.wifisensemobile.congestion.ChannelRecommendation
+import com.example.wifisensemobile.congestion.CongestionAnalyzer
+import com.example.wifisensemobile.congestion.NetworkRank
+import com.example.wifisensemobile.database.WifiScanDao
+import com.example.wifisensemobile.database.WifiScanEntity
+import com.example.wifisensemobile.drone.DroneDetector
+import com.example.wifisensemobile.drone.DroneFinding
+import com.example.wifisensemobile.model.Band
+import com.example.wifisensemobile.model.WifiNetwork
+import com.example.wifisensemobile.scanner.WifiScanner
+import com.example.wifisensemobile.signal.SignalAnalyzer
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+
+/** What the Networks, Drone and Settings screens show. */
+data class ScanUiState(
+    val networks: List<WifiNetwork> = emptyList(),
+    val smoothedRssi: Map<String, Double> = emptyMap(),
+    val status: String = "Tap Scan to discover nearby Wi-Fi access points.",
+    val lastUpdated: String = "Not scanned yet",
+    val myHotspotBssid: String? = null,
+    val congestion: Map<Band, List<ChannelCongestion>> = emptyMap(),
+    val recommendations: Map<Band, ChannelRecommendation> = emptyMap(),
+    val ranking: List<NetworkRank> = emptyList(),
+    val droneFindings: List<DroneFinding> = emptyList(),
+    val autoScan: Boolean = false,
+    val supports5Ghz: Boolean = true
+) {
+    val myHotspot: WifiNetwork? get() = networks.firstOrNull { it.bssid.equals(myHotspotBssid, true) }
+}
+
+/** Owns scanning: permission checks, the scan flow, auto scan, analysis of each result set. One per app. */
+class ScanRepository(
+    private val context: Context,
+    private val scanner: WifiScanner,
+    private val scanDao: WifiScanDao,
+    private val scope: CoroutineScope
+) {
+    private val signalAnalyzer = SignalAnalyzer()
+    private val droneDetector = DroneDetector()
+
+    private val _state = MutableStateFlow(ScanUiState(supports5Ghz = scanner.supports5Ghz))
+    val state: StateFlow<ScanUiState> = _state.asStateFlow()
+
+    /** Fires after every scan broadcast; survey measurement waits on it for fresh results. */
+    private val scanTicks = MutableSharedFlow<Boolean>(extraBufferCapacity = 4)
+    private var autoJob: Job? = null
+
+    init {
+        scope.launch {
+            scanner.updates().collect { update ->
+                publish(if (update.fresh) "Fresh scan results received." else "Android returned cached or throttled results.")
+                scanTicks.tryEmit(update.fresh)
+            }
+        }
+        scope.launch { scanDao.deleteOlderThan(System.currentTimeMillis() - 7L * 24 * 3600 * 1000) }
+        if (hasPermission()) publish("Showing the latest results Android has cached. Tap Scan for a fresh one.")
+    }
+
+    fun hasPermission(): Boolean = WifiScanner.hasPermissions(context).also { if (it) scanner.startConnectionWatch() }
+
+    private fun locationEnabled(): Boolean {
+        if (Build.VERSION.SDK_INT < 28) return true
+        val lm = context.getSystemService(Context.LOCATION_SERVICE) as LocationManager
+        return lm.isLocationEnabled
+    }
+
+    fun onPermissionDenied() = _state.update {
+        it.copy(status = "Location (and, on Android 13+, Nearby devices) permission is required to read Wi-Fi scan results.")
+    }
+
+    fun scanNow() {
+        if (!hasPermission()) { onPermissionDenied(); return }
+        if (!locationEnabled()) {
+            _state.update { it.copy(status = "Turn on Location services, then scan again.") }
+            return
+        }
+        val started = scanner.requestScan()
+        _state.update {
+            it.copy(status = if (started) "Scan requested. Waiting for Android results..."
+            else "Scan throttled by Android (about 4 per 2 minutes). Showing the latest results.")
+        }
+        publish(_state.value.status)
+    }
+
+    fun setAutoScan(on: Boolean) {
+        _state.update { it.copy(autoScan = on) }
+        autoJob?.cancel()
+        if (on) autoJob = scope.launch {
+            while (true) { scanNow(); delay(AUTO_SCAN_MS) }
+        }
+    }
+
+    fun setMyHotspot(bssid: String?) {
+        _state.update { it.copy(myHotspotBssid = bssid) }
+        publish(_state.value.status)
+    }
+
+    /** Called when the app is closing: stop background work. */
+    fun shutdown() {
+        autoJob?.cancel()
+        scanner.stopConnectionWatch()
+    }
+
+    private fun publish(message: String) {
+        val found = scanner.readLatestResults()
+        val mine = _state.value.myHotspotBssid
+        val exclude = setOfNotNull(mine)
+        val congestion = buildMap<Band, List<ChannelCongestion>> {
+            put(Band.GHZ_2_4, CongestionAnalyzer.analyze(found, Band.GHZ_2_4, exclude))
+            put(Band.GHZ_5, CongestionAnalyzer.analyze(found, Band.GHZ_5, exclude))
+        }
+        val myNet = found.firstOrNull { it.bssid.equals(mine, true) }
+        val recs = buildMap<Band, ChannelRecommendation> {
+            congestion.forEach { (band, list) ->
+                val current = myNet?.takeIf { it.band == band }?.channel
+                CongestionAnalyzer.recommend(list, current)?.let { put(band, it) }
+            }
+        }
+        val smoothed = found.associate { it.bssid to signalAnalyzer.add(it).average }
+        _state.update {
+            it.copy(
+                networks = found,
+                smoothedRssi = smoothed,
+                status = message,
+                lastUpdated = SimpleDateFormat("HH:mm:ss", Locale.getDefault()).format(Date()),
+                congestion = congestion,
+                recommendations = recs,
+                ranking = CongestionAnalyzer.rankNetworks(found.filter { n -> !n.bssid.equals(mine, true) }, congestion),
+                droneFindings = droneDetector.evaluate(found)
+            )
+        }
+        if (found.isNotEmpty()) scope.launch {
+            val now = System.currentTimeMillis()
+            scanDao.insertAll(found.map { n ->
+                WifiScanEntity(0, n.ssid, n.bssid, n.rssi, n.frequencyMhz, n.channel, n.capabilities, now)
+            })
+        }
+    }
+
+    /**
+     * Reads the hotspot's signal. Preferred source is the live connection RSSI (several samples,
+     * unthrottled) when the phone is joined to the hotspot. Otherwise a Wi-Fi scan is requested and
+     * its result for the hotspot BSSID is used. Returns the dBm value and a note, or null if unseen.
+     */
+    suspend fun readHotspotRssi(bssid: String): Pair<Double, String>? {
+        val connected = scanner.connectedAp()
+        if (connected != null && connected.bssid.equals(bssid, true)) {
+            val samples = ArrayList<Int>()
+            repeat(6) {
+                scanner.connectedAp()?.takeIf { c -> c.bssid.equals(bssid, true) }?.let { c -> samples += c.rssi }
+                delay(350)
+            }
+            if (samples.isNotEmpty()) return samples.average() to "(live link, ${samples.size} samples)"
+        }
+        val fresh = coroutineScope {
+            // Subscribe BEFORE asking for the scan so the broadcast cannot be missed.
+            val wait = async(start = CoroutineStart.UNDISPATCHED) {
+                withTimeoutOrNull(SCAN_WAIT_MS) { scanTicks.first() }
+            }
+            scanner.requestScan()
+            wait.await()
+        }
+        val hit = scanner.readLatestResults().firstOrNull { it.bssid.equals(bssid, true) } ?: return null
+        val note = when (fresh) {
+            true -> "(fresh scan)"
+            false -> "(Android reused cached results, so this may lag a little)"
+            null -> "(scan timed out, using cached results)"
+        }
+        return hit.rssi.toDouble() to note
+    }
+
+    private companion object {
+        const val AUTO_SCAN_MS = 30_000L   // Android allows ~4 foreground scans / 2 min
+        const val SCAN_WAIT_MS = 8_000L
+    }
+}

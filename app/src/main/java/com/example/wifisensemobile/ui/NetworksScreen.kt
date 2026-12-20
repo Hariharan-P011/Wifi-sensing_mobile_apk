@@ -36,7 +36,7 @@ import com.example.wifisensemobile.congestion.ChannelCongestion
 import com.example.wifisensemobile.heatmap.signalBand
 import com.example.wifisensemobile.model.Band
 import com.example.wifisensemobile.model.WifiNetwork
-import com.example.wifisensemobile.viewmodel.ScanUiState
+import com.example.wifisensemobile.data.ScanUiState
 
 @Composable
 fun NetworksScreen(

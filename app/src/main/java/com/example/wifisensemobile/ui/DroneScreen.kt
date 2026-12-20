@@ -22,7 +22,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.wifisensemobile.drone.DroneFinding
 import com.example.wifisensemobile.drone.DroneLikelihood
-import com.example.wifisensemobile.viewmodel.ScanUiState
+import com.example.wifisensemobile.data.ScanUiState
 
 @Composable
 fun DroneScreen(state: ScanUiState, onScan: () -> Unit, onAutoScan: (Boolean) -> Unit) {
@@ -78,7 +78,7 @@ fun DroneScreen(state: ScanUiState, onScan: () -> Unit, onAutoScan: (Boolean) ->
 private fun DroneCard(f: DroneFinding) {
     val color = when (f.likelihood) {
         DroneLikelihood.STRONG -> Danger
-        DroneLikelihood.LIKELY -> androidx.compose.ui.graphics.Color(0xFFFB923C)
+        DroneLikelihood.LIKELY -> Orange
         DroneLikelihood.POSSIBLE -> Amber
     }
     Panel {
