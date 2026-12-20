@@ -29,7 +29,8 @@ data class WallFit(
     private companion object { const val MIN_DIST = 0.5 }
 }
 
-data class MapModel(val grid: HeatGrid, val fit: WallFit)
+/** [uncertainty] is the kriging standard deviation (dB) per cell, on the same grid as [grid]. */
+data class MapModel(val grid: HeatGrid, val fit: WallFit, val uncertainty: HeatGrid? = null)
 
 /**
  * Wall-aware version of [HeatmapModel]. With no walls it reproduces the old model exactly. With walls it fits
@@ -111,29 +112,37 @@ object WallModel {
         return (base + num / den).coerceIn(HeatmapModel.FLOOR_RSSI, HeatmapModel.CEIL_RSSI)
     }
 
-    /** Leave-one-out error of the map: refit without each reading and predict it. Null with fewer than 3 readings. */
+    /**
+     * Leave-one-out error of the map: refit without each reading and predict it (wall fit + kriged residuals).
+     * Null with fewer than 3 readings. With many readings a spread-out subset of 40 is held out in turn, to keep this fast.
+     */
     fun leaveOneOutRmse(room: Room, hotspot: Point2, points: List<SurveyPoint>, walls: List<Wall>): Double? {
         if (points.size < 3) return null
+        val step = maxOf(1, points.size / 40)
+        val held = points.indices.filter { it % step == 0 }
         var sum = 0.0
-        for (i in points.indices) {
+        for (i in held) {
             val rest = points.filterIndexed { j, _ -> j != i }
-            val e = points[i].rssi - estimate(points[i].pos, room, hotspot, rest, fit(hotspot, rest, walls))
+            val e = points[i].rssi - ResidualKriging(hotspot, fit(hotspot, rest, walls), rest).at(points[i].pos).value
             sum += e * e
         }
-        return sqrt(sum / points.size)
+        return sqrt(sum / held.size)
     }
 
     fun build(room: Room, hotspot: Point2, points: List<SurveyPoint>, walls: List<Wall>, maxCells: Int = 64): MapModel {
         val fit = fit(hotspot, points, walls).copy(looRmse = leaveOneOutRmse(room, hotspot, points, walls))
+        val krig = ResidualKriging(hotspot, fit, points)
         val cell = max(room.widthM, room.lengthM) / maxCells
         val cols = ceil(room.widthM / cell).toInt().coerceAtLeast(1)
         val rows = ceil(room.lengthM / cell).toInt().coerceAtLeast(1)
         val values = DoubleArray(cols * rows)
+        val sds = DoubleArray(cols * rows)
         for (r in 0 until rows) for (c in 0 until cols) {
             val p = Point2(((c + 0.5) * cell).coerceAtMost(room.widthM), ((r + 0.5) * cell).coerceAtMost(room.lengthM))
-            values[r * cols + c] = estimate(p, room, hotspot, points, fit)
+            val e = krig.at(p)
+            values[r * cols + c] = e.value; sds[r * cols + c] = e.sd
         }
-        return MapModel(HeatGrid(cols, rows, cell, values), fit)
+        return MapModel(HeatGrid(cols, rows, cell, values), fit, HeatGrid(cols, rows, cell, sds))
     }
 
     /** Gaussian elimination with partial pivoting; the ridge terms keep the system well-posed. */

@@ -156,12 +156,13 @@ class HostSession(
     /** Roamers get the cell farthest from every reading and from the other roamers' targets; a new one once the old one is reached. */
     private fun assignTargets(): Boolean {
         var changed = false
-        val all = mergedNow().points.map { it.pos } + hostPoints
+        val pts = mergedNow().points
+        val all = pts.map { it.pos } + hostPoints
         for (p in peers.values.filter { it.status == PeerStatus.ACTIVE && it.role == Role.ROAMER }) {
             val reached = p.target != null && p.pos?.let { it.distanceTo(p.target!!) <= REACHED_M } == true
             if (p.target != null && !reached) continue
             val others = peers.values.filter { it !== p && it.status == PeerStatus.ACTIVE }.mapNotNull { it.target }
-            val next = Guidance.nextSpot(plan, all + others, hotspot) ?: continue
+            val next = Guidance.nextSpotByUncertainty(plan, hotspot, pts, hostPoints + others) ?: Guidance.nextSpot(plan, all + others, hotspot) ?: continue
             p.target = next; send(p.id, GoHere(next.x, next.y)); changed = true
         }
         return changed

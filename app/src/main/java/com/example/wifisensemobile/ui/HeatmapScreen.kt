@@ -80,6 +80,7 @@ import com.example.wifisensemobile.data.SavedSurvey
 import com.example.wifisensemobile.data.ScanUiState
 import com.example.wifisensemobile.viewmodel.LAYER_BEST
 import com.example.wifisensemobile.viewmodel.LAYER_HOTSPOT
+import com.example.wifisensemobile.viewmodel.LAYER_UNCERTAINTY
 import com.example.wifisensemobile.viewmodel.SurveyStage
 import com.example.wifisensemobile.viewmodel.SurveyUiState
 import com.example.wifisensemobile.viewmodel.MapViewModel
@@ -272,7 +273,7 @@ private fun LazyListScope.measureStep(vm: MapViewModel, s: SurveyUiState, onOpen
             if (s.measuring) LinearProgressIndicator(Modifier.fillMaxWidth())
             if (s.message.isNotBlank()) Text(s.message, style = MaterialTheme.typography.bodySmall, color = Teal)
             val readings = s.points.map { it.pos }
-            val next = s.meshTarget ?: remember(s.plan, readings, s.hotspotPos) { Guidance.nextSpot(s.plan, readings, s.hotspotPos) }
+            val next = s.meshTarget ?: s.nextSpot
             LayerView(vm, s, room, need, results = false, suggestion = next)
             if (s.meshTarget == null) NextSpotHints(s, next)
             ModeControls(vm, s)
@@ -314,7 +315,7 @@ private fun LazyListScope.measureStep(vm: MapViewModel, s: SurveyUiState, onOpen
 private fun NextSpotHints(s: SurveyUiState, next: Point2?) {
     val hs = s.hotspotPos
     if (next != null) Text(
-        "Stand here next: (${"%.1f".format(next.x)}, ${"%.1f".format(next.y)}) m, the spot farthest from your readings (green ring on the plan).",
+        "Stand here next: (${"%.1f".format(next.x)}, ${"%.1f".format(next.y)}) m, where the map is least certain (green ring on the plan).",
         style = MaterialTheme.typography.bodyMedium, color = Good
     )
     if (hs != null && s.points.size >= 3) {
@@ -390,16 +391,19 @@ private fun LayerView(vm: MapViewModel, s0: SurveyUiState, room: Room, need: Int
     val best = remember(s.grid, s.apMaps, s.bandFilter, s.hotspotBssid) { ApMaps.best(inBest) }
     val showBest = s.layer == LAYER_BEST && best != null
     val other = s.apMaps.firstOrNull { it.bssid == s.layer }
+    val showSd = s.layer == LAYER_UNCERTAINTY && s.uncertainty != null
     val grid = when {
+        showSd -> s.uncertainty
         showBest -> best!!.grid
         other != null -> other.grid
         else -> s.grid
     }
-    if (results && s.apMaps.isNotEmpty()) {
+    if (results && s.grid != null) {
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             FilterChip(s.layer == LAYER_HOTSPOT, { vm.selectLayer(LAYER_HOTSPOT) }, { Text("${s.hotspotSsid.ifBlank { "Hotspot" }} (surveyed)") })
             s.apMaps.forEach { m -> FilterChip(s.layer == m.bssid, { vm.selectLayer(m.bssid) }, { Text(m.name) }) }
-            FilterChip(s.layer == LAYER_BEST, { vm.selectLayer(LAYER_BEST) }, { Text("Best AP here") })
+            if (s.apMaps.isNotEmpty()) FilterChip(s.layer == LAYER_BEST, { vm.selectLayer(LAYER_BEST) }, { Text("Best AP here") })
+            FilterChip(s.layer == LAYER_UNCERTAINTY, { vm.selectLayer(LAYER_UNCERTAINTY) }, { Text("Uncertainty") })
         }
         if (s.layer == LAYER_BEST && bands.size > 1) FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             FilterChip(s.bandFilter == null, { vm.setBandFilter(null) }, { Text("All bands") })
@@ -408,7 +412,7 @@ private fun LayerView(vm: MapViewModel, s0: SurveyUiState, room: Room, need: Int
     }
     RoomCanvas(room, s.hotspotPos, s.points, grid, s.showValues, onTap = if (results) ({ _ -> }) else vm::tapPlan,
         walls = s.walls, wallLabels = wallLabels(s), plan = s.plan, overlay = overlayOf(s).copy(suggestion = suggestion),
-        cellColor = if (showBest) { c, r ->
+        cellColor = if (showSd) { c, r -> uncertaintyColor(s.uncertainty!!.at(c, r)) } else if (showBest) { c, r ->
             val g = best!!.grid
             lerp(Color(0xFF0B1A24), apPalette[best.apAt(c, r) % apPalette.size], (0.3f + 0.7f * ((g.at(c, r) + 90.0) / 50.0).coerceIn(0.0, 1.0)).toFloat())
         } else null)
@@ -421,6 +425,10 @@ private fun LayerView(vm: MapViewModel, s0: SurveyUiState, room: Room, need: Int
                 }
             }
             Hint("Colour shows which AP is strongest; brighter means a stronger signal. Other APs are interpolated from their own readings only.")
+        }
+        showSd -> {
+            ScaleLegend(listOf(uncertaintyColor(0.0), uncertaintyColor(3.0), uncertaintyColor(6.0)), "0 dB (measured)", "±3", "±6+ dB (guess)")
+            Hint("How far the estimate may be off (one standard deviation). It is 0 at your readings and grows away from them: measure in the red areas to firm the map up.")
         }
         grid == null -> Hint(readingsHint(s.mode, need))
         else -> {
@@ -462,6 +470,19 @@ private fun StatRow(label: String, value: String) {
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
         Text(label, style = MaterialTheme.typography.bodySmall, color = Muted, modifier = Modifier.weight(1f))
         Text(value, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
+    }
+}
+
+/** Low (green) to high (red) uncertainty in dB. */
+internal fun uncertaintyColor(sd: Double): Color =
+    lerp(Color(0xFF2E9E5B), Color(0xFFD64545), (sd / 6.0).coerceIn(0.0, 1.0).toFloat()).let { if (sd in 2.0..4.0) lerp(it, Color(0xFFE0A526), 0.35f) else it }
+
+/** A colour bar with three labels (low, middle, high). */
+@Composable
+internal fun ScaleLegend(colors: List<Color>, low: String, mid: String, high: String) {
+    Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+        Box(Modifier.fillMaxWidth().height(10.dp).clip(RoundedCornerShape(5.dp)).background(Brush.horizontalGradient(colors)))
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) { listOf(low, mid, high).forEach { Text(it, fontSize = 10.sp, color = Muted) } }
     }
 }
 

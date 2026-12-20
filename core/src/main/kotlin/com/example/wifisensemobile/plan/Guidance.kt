@@ -1,6 +1,9 @@
 package com.example.wifisensemobile.plan
 
 import com.example.wifisensemobile.heatmap.Point2
+import com.example.wifisensemobile.heatmap.ResidualKriging
+import com.example.wifisensemobile.heatmap.SurveyPoint
+import com.example.wifisensemobile.heatmap.WallModel
 import com.example.wifisensemobile.heatmap.Wall
 import kotlin.math.ceil
 
@@ -8,8 +11,8 @@ import kotlin.math.ceil
 data class WallHint(val wall: Wall, val at: Point2)
 
 /**
- * "Where should I measure next" for the guided survey. A simple coverage heuristic: Phase 5 replaces
- * [nextSpot] with the model's own uncertainty.
+ * "Where should I measure next" for the guided survey: [nextSpotByUncertainty] (the model's own kriging uncertainty),
+ * with the plain farthest-cell heuristic [nextSpot] as the fallback while there are too few readings to model.
  */
 object Guidance {
     const val CELL_M = 0.5
@@ -35,6 +38,18 @@ object Guidance {
         val cells = standingCells(plan)
         if (anchors.isEmpty()) return cells.firstOrNull()
         return cells.maxByOrNull { c -> anchors.minOf { it.distanceTo(c) } }
+    }
+
+    /**
+     * The standing cell where the map is least certain (highest kriging standard deviation of the wall-aware model).
+     * [extra] are spots already promised to other phones: they count as known locations. Null with fewer than 3 readings
+     * or no standing cell; callers then use [nextSpot].
+     */
+    fun nextSpotByUncertainty(plan: Plan, hotspot: Point2, points: List<SurveyPoint>, extra: List<Point2> = emptyList()): Point2? {
+        if (points.size < 3) return null
+        val cells = standingCells(plan).ifEmpty { return null }
+        val k = ResidualKriging(hotspot, WallModel.fit(hotspot, points, plan.derivedWalls()), points, extra)
+        return cells.maxByOrNull { k.at(it).sd }
     }
 
     /**

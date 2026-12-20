@@ -7,6 +7,7 @@ import com.example.wifisensemobile.heatmap.SurveyPoint
 import com.example.wifisensemobile.heatmap.Wall
 import com.example.wifisensemobile.heatmap.WallMaterial
 import com.example.wifisensemobile.heatmap.WallModel
+import com.example.wifisensemobile.heatmap.ResidualKriging
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -83,12 +84,14 @@ class WallModelTest {
         assertTrue(m.fit.looRmse!! >= m.fit.rmse)
     }
 
-    @Test fun noWallsReproducesTheOldModelExactly() {
+    @Test fun noWallsKeepsTheOldTrendAndKrigingPassesThroughReadings() {
         val pts = grid(1.0, emptyMap())
-        val old = HeatmapModel.grid(room, hotspot, pts)
-        val new = WallModel.build(room, hotspot, pts, emptyList()).grid
-        assertEquals(old.cols, new.cols)
-        for (i in old.values.indices) assertEquals(old.values[i], new.values[i], 1e-9)
+        val old = HeatmapModel.fit(hotspot, pts)
+        val m = WallModel.build(room, hotspot, pts, emptyList())
+        assertEquals(old.p0, m.fit.p0, 1e-9); assertEquals(old.exponent, m.fit.exponent, 1e-9)
+        val k = ResidualKriging(hotspot, m.fit, pts)
+        for (p in pts.take(10)) assertEquals(p.rssi, k.at(p.pos).value, 0.5)
+        assertEquals(m.grid.values.size, m.uncertainty!!.values.size)
     }
 
     @Test fun wallsLowerThePredictionBehindThem() {
