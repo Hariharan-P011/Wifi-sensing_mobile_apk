@@ -24,6 +24,9 @@ import com.example.wifisensemobile.diagnose.Diagnosis
 import com.example.wifisensemobile.diagnose.Finding
 import com.example.wifisensemobile.diagnose.GatewayStats
 import com.example.wifisensemobile.drone.DroneDetector
+import com.example.wifisensemobile.security.ConnectedNetwork
+import com.example.wifisensemobile.security.SecurityCheck
+import com.example.wifisensemobile.vendor.OuiDatabase
 import com.example.wifisensemobile.viewmodel.DiagnoseResult
 import com.example.wifisensemobile.viewmodel.DiagnoseUiState
 import com.example.wifisensemobile.viewmodel.HistoryItem
@@ -70,11 +73,13 @@ class ScreenshotTest {
 
     private val networks = listOf(
         net("HomeNet", "aa:bb:cc:00:00:01", -48, 2437, 6),
-        net("Neighbour_2G", "aa:bb:cc:00:00:02", -62, 2437, 6),
+        net("Neighbour_2G", "aa:bb:cc:00:00:02", -62, 2437, 6, "[WPA-PSK-TKIP][WPS][ESS]"),
         net("Cafe Guest", "aa:bb:cc:00:00:03", -71, 2462, 11, "[ESS]"),
         net("HomeNet_5G", "aa:bb:cc:00:00:04", -55, 5180, 36),
         net("TELLO-A1B2C3", "60:60:1f:00:00:05", -66, 2412, 1, "[ESS]")
     )
+
+    private val oui = OuiDatabase.parse(sequenceOf("60601f\tSZ DJI", "e80ab9\tCisco Systems"))
 
     private val scan: ScanUiState = run {
         val congestion = mapOf(
@@ -89,7 +94,10 @@ class ScreenshotTest {
             congestion = congestion,
             recommendations = congestion.mapNotNull { (b, l) -> CongestionAnalyzer.recommend(l)?.let { b to it } }.toMap(),
             ranking = CongestionAnalyzer.rankNetworks(networks, congestion),
-            droneFindings = DroneDetector().evaluate(networks)
+            droneFindings = DroneDetector().evaluate(networks),
+            vendors = networks.associate { it.bssid to oui.label(it.bssid) },
+            securityHints = SecurityCheck.assess(networks, ConnectedNetwork("HomeNet", "aa:bb:cc:00:00:01"), oui),
+            movingAps = mapOf("aa:bb:cc:00:00:03" to listOf("Signal keeps swinging between scans"))
         )
     }
 

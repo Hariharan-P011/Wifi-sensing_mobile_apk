@@ -115,6 +115,19 @@ fun NetworksScreen(
                 }
             }
         }
+        if (state.securityHints.isNotEmpty() || state.movingAps.isNotEmpty()) item {
+            Panel("Security and oddities (hints)") {
+                val h = state.securityHints.values.flatten()
+                val open = h.count { it.code == "OPEN" }; val weak = h.count { it.code in setOf("WEP", "WPA1", "TKIP") }
+                val wps = h.count { it.code == "WPS" }; val look = h.count { it.code.startsWith("LOOKALIKE") }
+                if (open > 0) Text("$open open network(s) with no password.")
+                if (weak > 0) Text("$weak network(s) with outdated security (WEP, WPA1 or TKIP only).")
+                if (wps > 0) Text("$wps network(s) advertising WPS.")
+                if (look > 0) Text("$look look-alike(s) of the network you are connected to.", color = Amber)
+                if (state.movingAps.isNotEmpty()) Text("${state.movingAps.size} access point(s) look moving or temporary.")
+                Hint("Hints only, from what each network advertises. Nothing is probed or connected to. Repeaters, guest networks and phone hotspots trigger some of them legitimately.")
+            }
+        }
         item { SectionHeader("Nearby hotspots (${state.networks.size})") }
         if (state.networks.isEmpty()) item { Hint("No results yet. Enable Wi-Fi and Location, grant permission, then scan.") }
         items(state.networks, key = { "${it.bssid}_${it.frequencyMhz}" }) { n ->

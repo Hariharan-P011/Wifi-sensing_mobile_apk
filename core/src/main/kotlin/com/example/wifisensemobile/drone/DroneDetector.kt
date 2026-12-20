@@ -78,7 +78,7 @@ class DroneDetector(private val historySize: Int = 8) {
 
         if (n.isOpen) { score += 10; reasons += "Open (no password) network, common on toy and FPV drones" }
         val q = history[n.bssid.lowercase()]
-        if (q != null && q.size >= 4 && stdDev(q) >= 6.0) {
+        if (SignalSwing.swinging(q)) {
             score += 10
             reasons += "Signal strength varies a lot between scans (moving transmitter)"
         }

@@ -11,6 +11,13 @@ import com.example.wifisensemobile.database.WifiScanDao
 import com.example.wifisensemobile.database.WifiScanEntity
 import com.example.wifisensemobile.diagnose.ConnectedSnapshot
 import com.example.wifisensemobile.drone.DroneDetector
+import com.example.wifisensemobile.drone.MovingApDetector
+import com.example.wifisensemobile.security.ConnectedNetwork
+import com.example.wifisensemobile.security.SecurityCheck
+import com.example.wifisensemobile.security.SecurityHint
+import com.example.wifisensemobile.vendor.OuiDatabase
+import kotlinx.coroutines.Dispatchers
+import java.util.zip.GZIPInputStream
 import com.example.wifisensemobile.drone.DroneFinding
 import com.example.wifisensemobile.heatmap.ApReading
 import com.example.wifisensemobile.heatmap.ReadingStatistics
@@ -49,6 +56,12 @@ data class ScanUiState(
     val recommendations: Map<Band, ChannelRecommendation> = emptyMap(),
     val ranking: List<NetworkRank> = emptyList(),
     val droneFindings: List<DroneFinding> = emptyList(),
+    /** BSSID (lower-case) to the vendor text: a name, "Private address" or "Unknown vendor". Empty until the list is loaded. */
+    val vendors: Map<String, String> = emptyMap(),
+    /** Passive security hints per BSSID (lower-case); networks with none are absent. */
+    val securityHints: Map<String, List<SecurityHint>> = emptyMap(),
+    /** BSSIDs (lower-case) that look moving or temporary, with the reasons. */
+    val movingAps: Map<String, List<String>> = emptyMap(),
     val autoScan: Boolean = false,
     val supports5Ghz: Boolean = true
 ) {
@@ -67,6 +80,8 @@ class ScanRepository(
 ) {
     private val signalAnalyzer = SignalAnalyzer()
     private val droneDetector = DroneDetector()
+    private val movingDetector = MovingApDetector()
+    @Volatile private var oui: OuiDatabase? = null
 
     private val _state = MutableStateFlow(ScanUiState(supports5Ghz = scanner.supports5Ghz))
     val state: StateFlow<ScanUiState> = _state.asStateFlow()
@@ -81,6 +96,10 @@ class ScanRepository(
                 publish(if (update.fresh) "Fresh scan results received." else "Android returned cached or throttled results.")
                 scanTicks.tryEmit(update.fresh)
             }
+        }
+        scope.launch(Dispatchers.IO) {          // 40k prefixes, parsed once; the Networks screen shows vendors from the next publish on
+            oui = runCatching { GZIPInputStream(context.assets.open("oui.tsv.gz")).bufferedReader().useLines { OuiDatabase.parse(it) } }.getOrNull()
+            if (oui != null) publish(_state.value.status)
         }
         scope.launch { scanDao.deleteOlderThan(System.currentTimeMillis() - 7L * 24 * 3600 * 1000) }
         if (hasPermission()) publish("Showing the latest results Android has cached. Tap Scan for a fresh one.")
@@ -156,7 +175,10 @@ class ScanRepository(
                 congestion = congestion,
                 recommendations = recs,
                 ranking = CongestionAnalyzer.rankNetworks(found.filter { n -> !n.bssid.equals(mine, true) }, congestion),
-                droneFindings = droneDetector.evaluate(found)
+                droneFindings = droneDetector.evaluate(found),
+                vendors = oui?.let { db -> found.associate { n -> n.bssid.lowercase() to db.label(n.bssid) } }.orEmpty(),
+                securityHints = SecurityCheck.assess(found, scanner.connectedAp()?.let { c -> ConnectedNetwork(c.ssid, c.bssid) }, oui),
+                movingAps = movingDetector.update(found)
             )
         }
         if (found.isNotEmpty()) scope.launch {
