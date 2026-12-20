@@ -193,7 +193,7 @@ fun PlanEditorPanel(state: EditorState, onEdit: ((EditorState) -> EditorState) -
     }
     // Below the canvas and always present, so choosing a tool never moves the canvas under the finger.
     Hint(if (materialShown != null) "Material of the selected shape" else "Material for new shapes")
-    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(Dimens.s)) {
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(Dimens.s)) {          // wraps: a scrolling row hid the last chips at the right edge
         WallMaterial.entries.forEach { m ->
             FilterChip((materialShown ?: state.material) == m, { onEdit { it.withMaterial(m) } }, { Text(m.label) }, enabled = state.tool != PlanTool.OPENING && state.tool != PlanTool.SCALE)
         }

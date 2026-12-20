@@ -147,7 +147,10 @@ private fun NetworkCard(n: WifiNetwork, state: ScanUiState, onMyHotspot: (String
         }
         Text("Channel ${n.channel} • ${n.band.label} • ${n.channelWidthMhz} MHz • ${signalBand(n.rssi)}")
         if (level != null) Text("Channel congestion: ${level.level.label} (${level.score}/100)", color = levelColor(level.level), style = MaterialTheme.typography.bodySmall)
+        state.vendors[n.bssid.lowercase()]?.let { Hint("Vendor: $it") }
         Hint("${n.bssid}${state.smoothedRssi[n.bssid]?.let { " • avg ${"%.1f".format(it)} dBm" } ?: ""}")
+        state.movingAps[n.bssid.lowercase()]?.let { Text("Possibly a moving or temporary access point: ${it.joinToString("; ").lowercase()}.", style = MaterialTheme.typography.bodySmall, color = Amber) }
+        state.securityHints[n.bssid.lowercase()]?.forEach { Text("Hint: ${it.text}", style = MaterialTheme.typography.bodySmall, color = if (it.severity >= 2) Danger else Amber) }
         Hint(n.capabilities)
         if (mine) Button(onClick = { onMyHotspot(null) }) { Icon(Icons.Filled.Check, null, Modifier.size(18.dp)); Spacer(Modifier.width(Dimens.s)); Text("This is my hotspot") }
         else OutlinedButton(onClick = { onMyHotspot(n.bssid) }) { Text("This is my hotspot") }
