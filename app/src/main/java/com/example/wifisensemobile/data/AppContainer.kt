@@ -28,6 +28,7 @@ class AppContainer(context: Context) {
     val scanRepository by lazy { ScanRepository(appContext, scanner, db.wifiScanDao(), scope) }
     val surveyRepository by lazy { SurveyRepository(db) }
     val diagnosisDao by lazy { db.diagnosisDao() }
+    val exports by lazy { com.example.wifisensemobile.export.ExportService(appContext) }
     val gatewayProbe: GatewayProbe by lazy { AndroidGatewayProbe(scanner) }
     val positioningPrefs: PositioningPrefs by lazy { SharedPositioningPrefs(appContext) }
     val motionSensors: MotionSensors by lazy { AndroidMotionSensors(appContext) }

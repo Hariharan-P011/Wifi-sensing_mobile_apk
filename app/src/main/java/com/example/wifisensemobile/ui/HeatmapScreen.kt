@@ -91,6 +91,9 @@ import com.example.wifisensemobile.heatmap.WifiStandard
 import com.example.wifisensemobile.viewmodel.SurveyStage
 import com.example.wifisensemobile.viewmodel.SurveyUiState
 import com.example.wifisensemobile.viewmodel.MapViewModel
+import com.example.wifisensemobile.viewmodel.ExportUiState
+import com.example.wifisensemobile.viewmodel.ExportViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
 @Composable
 fun HeatmapScreen(
@@ -99,8 +102,11 @@ fun HeatmapScreen(
     onOpenMesh: (Boolean) -> Unit = {},
     /** Shown above the steps when this phone helps in someone else's session. */
     banner: (@Composable () -> Unit)? = null,
+    /** Results -> Export report; null hides it (previews and tests). */
+    export: ExportViewModel? = null,
     onScan: () -> Unit
 ) {
+    val exportState = export?.state?.collectAsStateWithLifecycle()?.value
     LazyColumn(
         Modifier.fillMaxSize(), contentPadding = ScreenPadding, verticalArrangement = ScreenGap
     ) {
@@ -113,7 +119,7 @@ fun HeatmapScreen(
             SurveyStage.PLAN -> planStep(vm, survey, saved, onOpenMesh)
             SurveyStage.HOTSPOT -> hotspotStep(vm, scan, survey, onScan)
             SurveyStage.MEASURE -> measureStep(vm, survey, onOpenMesh)
-            SurveyStage.RESULTS -> resultsStep(vm, survey)
+            SurveyStage.RESULTS -> resultsStep(vm, survey, export, exportState)
         }
     }
 }
@@ -334,7 +340,7 @@ private fun NextSpotHints(s: SurveyUiState, next: Point2?) {
     }
 }
 
-private fun LazyListScope.resultsStep(vm: MapViewModel, s: SurveyUiState) {
+private fun LazyListScope.resultsStep(vm: MapViewModel, s: SurveyUiState, export: ExportViewModel?, exportState: ExportUiState?) {
     val room = s.room ?: return
     item {
         Panel("Signal map") {
@@ -349,6 +355,7 @@ private fun LazyListScope.resultsStep(vm: MapViewModel, s: SurveyUiState) {
         item { CoveragePanel(room, s) }
         s.fit?.let { f -> item { ModelPanel(f) } }
         item { RecommendationsPanel(s) }
+        if (export != null && exportState != null) item { ExportSection(export, s, exportState) }
     }
     item {
         Row(horizontalArrangement = Arrangement.spacedBy(Dimens.s), modifier = Modifier.fillMaxWidth()) {

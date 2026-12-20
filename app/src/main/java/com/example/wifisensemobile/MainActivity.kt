@@ -26,6 +26,7 @@ class MainActivity : ComponentActivity() {
         setContent {
             WifiSenseTheme { WifiSenseApp(factory, onScan = ::requestScan) }
         }
+        container.exports.purgeOld()          // report files in the cache expire after 24 h
         if (!scans.hasPermission()) permissionLauncher.launch(WifiScanner.permissionsToRequest())
     }
 

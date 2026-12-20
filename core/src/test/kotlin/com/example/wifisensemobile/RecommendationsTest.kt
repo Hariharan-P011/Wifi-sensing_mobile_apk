@@ -76,3 +76,19 @@ class RecommendationsTest {
         assertNotNull(Recommendations.bandAdvice(twoRooms, listOf(map("2.4 GHz") { x -> if (x < 6) -55.0 else -85.0 }, map("5 GHz") { -55.0 }), null))
     }
 }
+
+class WeakAreaTest {
+    private val brick = Wall(6.0, 0.0, 6.0, 5.0, WallMaterial.BRICK)
+    private val fit = WallFit(-38.0, 3.2, true, listOf(FittedWall(brick, 25.0, true)), 1.0)
+
+    @Test fun namesTheWallThatCausesTheWeakArea() {
+        val w = com.example.wifisensemobile.recommend.WeakAreaCause.explain(Point2(1.0, 2.5), fit, Point2(6.5, 2.5), -80.0)
+        assertEquals(1, w.walls.size)
+        assertTrue(w.message, w.message.contains("1 brick wall") && w.message.startsWith("Weakest area: around (6.5, 2.5) m at -80 dBm") && w.message.contains("Mainly the walls"))
+    }
+
+    @Test fun plainDistanceWhenNoWallIsCrossed() {
+        val w = com.example.wifisensemobile.recommend.WeakAreaCause.explain(Point2(1.0, 2.5), fit, Point2(5.5, 4.5), -72.0)
+        assertTrue(w.message, w.walls.isEmpty() && w.message.contains("no wall in between"))
+    }
+}

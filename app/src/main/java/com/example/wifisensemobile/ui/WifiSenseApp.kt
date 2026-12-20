@@ -28,6 +28,7 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import com.example.wifisensemobile.viewmodel.DiagnoseViewModel
 import com.example.wifisensemobile.viewmodel.DroneViewModel
+import com.example.wifisensemobile.viewmodel.ExportViewModel
 import com.example.wifisensemobile.viewmodel.MapViewModel
 import com.example.wifisensemobile.viewmodel.MeshViewModel
 import androidx.compose.runtime.remember
@@ -92,7 +93,8 @@ fun WifiSenseApp(factory: androidx.lifecycle.ViewModelProvider.Factory, onScan: 
                     val helper by mesh.helper.collectAsStateWithLifecycle()
                     val helping = survey.meshHelper
                     // The helper's own measuring screen, with the session banner on top
-                    HeatmapScreen(vm, scan, survey, saved, onOpenMesh = { host -> nav.navigate(if (host) MESH_HOST else MESH_JOIN) },
+                    val export: ExportViewModel = viewModel(factory = factory)
+                    HeatmapScreen(vm, scan, survey, saved, export = export, onOpenMesh = { host -> nav.navigate(if (host) MESH_HOST else MESH_JOIN) },
                         banner = if (helping && helper != null) ({ HelperBanner(helper!!, survey.meshInfo, mesh::stop) }) else null, onScan = onScan)
                 }
                 composable(MESH_HOST) {
