@@ -6,6 +6,9 @@ plugins {
     id("io.github.takahirom.roborazzi")
 }
 
+// Optional cloud: the plugin only runs when the (gitignored) config file is present; without it the app builds and shows "Cloud not set up in this build".
+if (file("google-services.json").exists()) apply(plugin = "com.google.gms.google-services")
+
 android {
     namespace = "com.example.wifisensemobile"
     compileSdk = 36
@@ -92,6 +95,12 @@ dependencies {
     implementation("com.google.zxing:core:3.5.3")
     // The Play services libraries pull in an old Fragment; ActivityResult (permission prompts) needs 1.3 or newer.
     implementation("androidx.fragment:fragment:1.8.9")
+
+    // Optional cloud (Firebase). Only active when the build has google-services.json; see docs/CLOUD_SETUP.md.
+    implementation(platform("com.google.firebase:firebase-bom:34.19.0"))
+    implementation("com.google.firebase:firebase-auth")
+    implementation("com.google.firebase:firebase-firestore")
+    implementation("com.google.firebase:firebase-storage")
 
     implementation("androidx.room:room-runtime:2.8.3")
     implementation("androidx.room:room-ktx:2.8.3")

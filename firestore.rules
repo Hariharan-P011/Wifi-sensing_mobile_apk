@@ -1,0 +1,20 @@
+rules_version = '2';
+// Each signed-in user reads and writes only their own space. Documents hold ids, timestamps and sizes, never names or addresses.
+service cloud.firestore {
+  match /databases/{database}/documents {
+    match /users/{uid}/surveys/{syncId} {
+      allow read, delete: if request.auth != null && request.auth.uid == uid;
+      allow create, update: if request.auth != null && request.auth.uid == uid
+        && request.resource.data.keys().hasOnly(['updatedAt', 'deleted', 'size'])
+        && request.resource.data.updatedAt is int
+        && request.resource.data.deleted is bool
+        && request.resource.data.size is int && request.resource.data.size <= 6291456;
+    }
+    match /users/{uid}/shares/{objectId} {
+      allow read, delete: if request.auth != null && request.auth.uid == uid;
+      allow create, update: if request.auth != null && request.auth.uid == uid
+        && request.resource.data.keys().hasOnly(['size']) && request.resource.data.size <= 6291456;
+    }
+    match /{document=**} { allow read, write: if false; }
+  }
+}

@@ -16,3 +16,6 @@
 tools/devices.local
 # Kotlin compiler cache
 .kotlin/
+
+# Firebase config for the optional cloud build (never commit)
+/app/google-services.json
