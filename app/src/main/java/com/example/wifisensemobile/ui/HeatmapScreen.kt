@@ -85,6 +85,7 @@ import com.example.wifisensemobile.viewmodel.LAYER_INTERFERENCE
 import com.example.wifisensemobile.viewmodel.LAYER_SPEED
 import com.example.wifisensemobile.heatmap.HeightBand
 import com.example.wifisensemobile.heatmap.Interference
+import com.example.wifisensemobile.recommend.Recommendations
 import com.example.wifisensemobile.heatmap.LinkSpeed
 import com.example.wifisensemobile.heatmap.WifiStandard
 import com.example.wifisensemobile.viewmodel.SurveyStage
@@ -347,6 +348,7 @@ private fun LazyListScope.resultsStep(vm: MapViewModel, s: SurveyUiState) {
     if (s.grid != null && s.hotspotPos != null) {
         item { CoveragePanel(room, s) }
         s.fit?.let { f -> item { ModelPanel(f) } }
+        item { RecommendationsPanel(s) }
     }
     item {
         Row(horizontalArrangement = Arrangement.spacedBy(Dimens.s), modifier = Modifier.fillMaxWidth()) {
@@ -387,10 +389,7 @@ private val apPalette = listOf(
 @Composable
 private fun LayerView(vm: MapViewModel, s0: SurveyUiState, room: Room, need: Int, results: Boolean, suggestion: Point2?) {
     val s = if (results) s0 else s0.copy(layer = LAYER_HOTSPOT)           // layers are a Results feature; measuring always shows the surveyed hotspot
-    val hotspotMap = s.grid?.let { g ->
-        val band = s.points.firstOrNull { it.bssid.equals(s.hotspotBssid, true) }?.band.orEmpty()
-        ApMap(s.hotspotBssid, s.hotspotSsid, band, g, true, s.points.size)
-    }
+    val hotspotMap = hotspotApMap(s)
     val all = listOfNotNull(hotspotMap) + s.apMaps
     val bands = all.map { it.band }.filter { it.isNotBlank() }.distinct()
     val inBest = all.filter { s.bandFilter == null || it.band == s.bandFilter }
@@ -473,6 +472,32 @@ private fun LayerView(vm: MapViewModel, s0: SurveyUiState, room: Room, need: Int
             Legend()
             if (other != null) Hint("${other.name}: its position is unknown, so this is interpolated from ${other.readings} readings only (no wall model). Indicative.")
         }
+    }
+}
+
+/** The surveyed hotspot as an [ApMap] (its band comes from the readings that heard it). */
+internal fun hotspotApMap(s: SurveyUiState): ApMap? = s.grid?.let { g ->
+    val band = s.points.firstOrNull { it.bssid.equals(s.hotspotBssid, true) }?.band.orEmpty()
+    ApMap(s.hotspotBssid, s.hotspotSsid, band, g, true, s.points.size, s.hotspotFreq, s.hotspotWidthMhz)
+}
+
+@Composable
+internal fun RecommendationsPanel(s: SurveyUiState) {
+    val report = remember(s.fit, s.plan, s.hotspotPos, s.points, s.apMaps) {
+        val f = s.fit; val hs = s.hotspotPos; val me = hotspotApMap(s)
+        if (f == null || hs == null) null else Recommendations.build(s.plan, hs, s.hotspotBssid, s.points, f, listOfNotNull(me) + s.apMaps)
+    } ?: return
+    Panel("Recommendations") {
+        report.placement?.let {
+            Text("Access point position", fontWeight = FontWeight.SemiBold)
+            Text(it.message)
+            if (it.moved) Hint("Simulated with the fitted model (P0, exponent and wall losses), not measured. Move it, then survey again to check.")
+        }
+        Text("Channel", fontWeight = FontWeight.SemiBold)
+        if (report.channels.isEmpty()) Hint("No channel data in this survey (readings saved by an older version, or only connected-link readings). Take readings by scan to get channel advice.")
+        report.channels.forEach { Text(it.message) }
+        if (report.channels.isNotEmpty()) Hint("Only the access points heard during this survey are counted.")
+        report.band?.let { Text("Band", fontWeight = FontWeight.SemiBold); Text(it.message) }
     }
 }
 
