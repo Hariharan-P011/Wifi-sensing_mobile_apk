@@ -28,6 +28,8 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import com.example.wifisensemobile.viewmodel.DroneViewModel
 import com.example.wifisensemobile.viewmodel.MapViewModel
+import com.example.wifisensemobile.viewmodel.MeshViewModel
+import androidx.compose.runtime.remember
 import com.example.wifisensemobile.viewmodel.NetworksViewModel
 import com.example.wifisensemobile.viewmodel.SettingsViewModel
 
@@ -40,6 +42,8 @@ enum class Destination(val route: String, val icon: ImageVector, val label: Stri
 }
 
 private const val DRONE_ROUTE = "settings/drone"
+private const val MESH_HOST = "map/mesh/host"
+private const val MESH_JOIN = "map/mesh/join"
 
 /** Stateful shell: wires each destination to its own ViewModel. [factory] is the app's ViewModel factory. */
 @Composable
@@ -53,7 +57,7 @@ fun WifiSenseApp(factory: androidx.lifecycle.ViewModelProvider.Factory, onScan: 
         bottomBar = {
             NavigationBar {
                 Destination.entries.forEach { d ->
-                    val selected = current?.hierarchy?.any { it.route == d.route || (d == Destination.Settings && it.route == DRONE_ROUTE) } == true
+                    val selected = current?.hierarchy?.any { it.route == d.route || (d == Destination.Map && (it.route == MESH_HOST || it.route == MESH_JOIN)) || (d == Destination.Settings && it.route == DRONE_ROUTE) } == true
                     NavigationBarItem(
                         selected = selected,
                         onClick = {
@@ -78,7 +82,28 @@ fun WifiSenseApp(factory: androidx.lifecycle.ViewModelProvider.Factory, onScan: 
                     val scan by vm.scan.collectAsStateWithLifecycle()
                     val survey by vm.survey.collectAsStateWithLifecycle()
                     val saved by vm.savedSurveys.collectAsStateWithLifecycle()
-                    HeatmapScreen(vm, scan, survey, saved, onScan)
+                    val mesh: MeshViewModel = viewModel(factory = factory)
+                    val helper by mesh.helper.collectAsStateWithLifecycle()
+                    val helping = survey.meshHelper
+                    // The helper's own measuring screen, with the session banner on top
+                    HeatmapScreen(vm, scan, survey, saved, onOpenMesh = { host -> nav.navigate(if (host) MESH_HOST else MESH_JOIN) },
+                        banner = if (helping && helper != null) ({ HelperBanner(helper!!, survey.meshInfo, mesh::stop) }) else null, onScan = onScan)
+                }
+                composable(MESH_HOST) {
+                    val mapEntry = remember(it) { nav.getBackStackEntry(Destination.Map.route) }
+                    val vm: MapViewModel = viewModel(mapEntry, factory = factory)
+                    val mesh: MeshViewModel = viewModel(factory = factory)
+                    val survey by vm.survey.collectAsStateWithLifecycle()
+                    val host by mesh.host.collectAsStateWithLifecycle()
+                    val payload by mesh.payload.collectAsStateWithLifecycle()
+                    HostRoute(mesh, vm, survey, host, payload, onBack = { nav.popBackStack() })
+                }
+                composable(MESH_JOIN) {
+                    val mapEntry = remember(it) { nav.getBackStackEntry(Destination.Map.route) }
+                    val vm: MapViewModel = viewModel(mapEntry, factory = factory)
+                    val mesh: MeshViewModel = viewModel(factory = factory)
+                    val helper by mesh.helper.collectAsStateWithLifecycle()
+                    JoinRoute(mesh, helper, onBack = { nav.popBackStack() })
                 }
                 composable(Destination.Networks.route) {
                     val vm: NetworksViewModel = viewModel(factory = factory)

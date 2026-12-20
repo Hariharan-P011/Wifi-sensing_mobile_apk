@@ -18,7 +18,7 @@ data class HostState(
     val phase: Phase, val code: String, val peers: List<PeerView>,
     /** Host-clock end of the running calibration (null when none). */
     val calibrationEndMs: Long?, val calibrationNote: String,
-    val points: List<SurveyPoint>, val anchors: List<AnchorSeries>, val totalSamples: Int, val dropped: Int
+    val points: List<SurveyPoint>, val anchors: List<AnchorSeries>, val totalSamples: Int, val dropped: Int, val sessionId: String = ""
 )
 
 /**
@@ -112,7 +112,7 @@ class HostSession(
         val m = mergedNow()
         return HostState(phase, payload.code, peers.values.map {
             PeerView(it.id, it.deviceId, it.model, it.digits, it.status, it.role, it.lastSeen, it.samples, it.offset, it.kind, it.pos, it.target)
-        }, if (phase == Phase.CALIBRATING) calEnd else null, calNote, m.points, m.anchors, samples.size, inbound.totalDropped)
+        }, if (phase == Phase.CALIBRATING) calEnd else null, calNote, m.points, m.anchors, samples.size, inbound.totalDropped, sessionId)
     }
 
     /** Offsets per phone model, for the app to remember. */

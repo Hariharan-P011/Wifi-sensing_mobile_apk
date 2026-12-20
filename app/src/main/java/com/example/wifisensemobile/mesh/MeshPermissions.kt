@@ -15,6 +15,9 @@ object MeshPermissions {
         if (sdk >= 33) { add(Manifest.permission.NEARBY_WIFI_DEVICES); add(Manifest.permission.POST_NOTIFICATIONS) }
     }
 
+    /** Notifications are asked for but optional (the session runs without the notification being visible). */
+    fun required(sdk: Int): List<String> = needed(sdk) - Manifest.permission.POST_NOTIFICATIONS
+
     fun missing(context: Context, sdk: Int = Build.VERSION.SDK_INT): List<String> =
         needed(sdk).filter { ContextCompat.checkSelfPermission(context, it) != PackageManager.PERMISSION_GRANTED }
 

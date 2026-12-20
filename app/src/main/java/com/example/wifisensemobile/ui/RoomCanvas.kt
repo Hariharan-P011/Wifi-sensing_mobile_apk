@@ -34,8 +34,14 @@ data class PlanOverlay(
     val liveDot: Point2? = null,
     val pending: Point2? = null,
     /** "Stand here next": the suggested spot for the next reading. */
-    val suggestion: Point2? = null
+    val suggestion: Point2? = null,
+    /** Multi-phone session: where each helper phone last measured, and the spot the host sent it to. */
+    val devices: List<DeviceMark> = emptyList(),
+    val targets: List<DeviceMark> = emptyList()
 )
+
+/** One phone in a session, drawn in its own colour. */
+data class DeviceMark(val pos: Point2, val color: Color, val label: String)
 
 /**
  * Top-down plan of the room. Draws the heat grid (when there is one), the hotspot, the readings
@@ -146,6 +152,17 @@ fun RoomCanvas(
             val c = px(it)
             drawCircle(Color(0xFF4ADE80), 20f, c, style = Stroke(5f, pathEffect = PathEffect.dashPathEffect(floatArrayOf(10f, 8f))))
             drawText(measurer, "next", Offset(c.x - 14f, c.y + 24f), label.copy(color = Color(0xFF4ADE80)))
+        }
+        overlay.targets.forEach {
+            val c = px(it.pos)
+            drawCircle(it.color, 20f, c, style = Stroke(5f, pathEffect = PathEffect.dashPathEffect(floatArrayOf(10f, 8f))))
+            drawText(measurer, "go: ${it.label}", Offset(c.x - 18f, c.y + 24f), label.copy(color = it.color))
+        }
+        overlay.devices.forEach {
+            val c = px(it.pos)
+            drawCircle(Color.White, 15f, c)
+            drawCircle(it.color, 11f, c)
+            drawText(measurer, it.label, Offset(c.x + 16f, c.y - 8f), label.copy(color = it.color))
         }
         overlay.pending?.let { drawCircle(amber, 16f, px(it), style = Stroke(4f)) }
         overlay.liveDot?.let {

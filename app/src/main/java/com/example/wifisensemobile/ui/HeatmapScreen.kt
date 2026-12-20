@@ -85,19 +85,26 @@ import com.example.wifisensemobile.viewmodel.SurveyUiState
 import com.example.wifisensemobile.viewmodel.MapViewModel
 
 @Composable
-fun HeatmapScreen(vm: MapViewModel, scan: ScanUiState, survey: SurveyUiState, saved: List<SavedSurvey>, onScan: () -> Unit) {
+fun HeatmapScreen(
+    vm: MapViewModel, scan: ScanUiState, survey: SurveyUiState, saved: List<SavedSurvey>,
+    /** Host (true) or Join (false) a multi-phone session. */
+    onOpenMesh: (Boolean) -> Unit = {},
+    /** Shown above the steps when this phone helps in someone else's session. */
+    banner: (@Composable () -> Unit)? = null,
+    onScan: () -> Unit
+) {
     LazyColumn(
         Modifier.fillMaxSize(), contentPadding = ScreenPadding, verticalArrangement = ScreenGap
     ) {
         item {
-            ScreenTitle("Signal survey")
+            ScreenTitle(if (survey.meshHelper) "Helping a host" else "Signal survey")
             Spacer(Modifier.height(Dimens.s))
-            StepHeader(survey.stage)
+            if (banner != null) banner() else StepHeader(survey.stage)
         }
         when (survey.stage) {
-            SurveyStage.PLAN -> planStep(vm, survey, saved)
+            SurveyStage.PLAN -> planStep(vm, survey, saved, onOpenMesh)
             SurveyStage.HOTSPOT -> hotspotStep(vm, scan, survey, onScan)
-            SurveyStage.MEASURE -> measureStep(vm, survey)
+            SurveyStage.MEASURE -> measureStep(vm, survey, onOpenMesh)
             SurveyStage.RESULTS -> resultsStep(vm, survey)
         }
     }
@@ -127,7 +134,7 @@ internal fun StepHeader(current: SurveyStage) {
     }
 }
 
-private fun LazyListScope.planStep(vm: MapViewModel, s: SurveyUiState, saved: List<SavedSurvey>) {
+private fun LazyListScope.planStep(vm: MapViewModel, s: SurveyUiState, saved: List<SavedSurvey>, onOpenMesh: (Boolean) -> Unit) {
     item {
         Panel("Floor plan") {
             val photo = remember(s.backdrop?.file) { s.backdrop?.file?.let { vm.backdropBitmap(it) }?.asImageBitmap() }
@@ -140,6 +147,12 @@ private fun LazyListScope.planStep(vm: MapViewModel, s: SurveyUiState, saved: Li
         }
     }
     item { BackdropPanel(vm, s) }
+    if (!s.planReturn) item {
+        Panel("Multi-phone session") {
+            Hint("Help someone else map their Wi-Fi: scan the host's QR code and measure where they ask. To host your own, finish the plan and hotspot first.")
+            OutlinedButton(onClick = { onOpenMesh(false) }, modifier = Modifier.fillMaxWidth()) { Text("Join a session") }
+        }
+    }
     if (saved.isNotEmpty() && !s.planReturn) {
         item { SectionHeader("Saved surveys") }
         items(saved, key = { it.id }) { sv ->
@@ -246,7 +259,7 @@ private fun HotspotChoice(n: WifiNetwork, selected: Boolean, onClick: () -> Unit
 }
 
 @OptIn(ExperimentalLayoutApi::class)
-private fun LazyListScope.measureStep(vm: MapViewModel, s: SurveyUiState) {
+private fun LazyListScope.measureStep(vm: MapViewModel, s: SurveyUiState, onOpenMesh: (Boolean) -> Unit) {
     val room = s.room ?: return
     val need = HeatmapModel.MIN_POINTS_FOR_MAP
     item { PositioningPanel(vm, s) }
@@ -259,25 +272,38 @@ private fun LazyListScope.measureStep(vm: MapViewModel, s: SurveyUiState) {
             if (s.measuring) LinearProgressIndicator(Modifier.fillMaxWidth())
             if (s.message.isNotBlank()) Text(s.message, style = MaterialTheme.typography.bodySmall, color = Teal)
             val readings = s.points.map { it.pos }
-            val next = remember(s.plan, readings, s.hotspotPos) { Guidance.nextSpot(s.plan, readings, s.hotspotPos) }
+            val next = s.meshTarget ?: remember(s.plan, readings, s.hotspotPos) { Guidance.nextSpot(s.plan, readings, s.hotspotPos) }
             LayerView(vm, s, room, need, results = false, suggestion = next)
-            NextSpotHints(s, next)
+            if (s.meshTarget == null) NextSpotHints(s, next)
             ModeControls(vm, s)
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Checkbox(checked = s.showValues, onCheckedChange = vm::setShowValues)
                 Text("Show values")
             }
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(Dimens.s)) {
-                OutlinedButton(onClick = vm::deleteLast, enabled = s.points.isNotEmpty() && !s.measuring) { Text("Delete last") }
-                OutlinedButton(onClick = vm::resetWalk, enabled = s.points.isNotEmpty() && !s.measuring) { Text("Reset walk") }
-                OutlinedButton(onClick = { vm.backTo(SurveyStage.HOTSPOT) }) { Text("Move hotspot") }
-                OutlinedButton(onClick = vm::editPlanFromMeasure, enabled = !s.measuring) { Text("Edit plan") }
+            if (!s.meshHelper) {      // a helper's readings are already with the host: nothing here may change the host's plan or readings
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(Dimens.s)) {
+                    OutlinedButton(onClick = vm::deleteLast, enabled = s.points.isNotEmpty() && !s.measuring) { Text("Delete last") }
+                    OutlinedButton(onClick = vm::resetWalk, enabled = s.points.isNotEmpty() && !s.measuring) { Text("Reset walk") }
+                    OutlinedButton(onClick = { vm.backTo(SurveyStage.HOTSPOT) }) { Text("Move hotspot") }
+                    OutlinedButton(onClick = vm::editPlanFromMeasure, enabled = !s.measuring) { Text("Edit plan") }
+                }
+                Button(onClick = vm::showResults, enabled = s.grid != null && !s.measuring, modifier = Modifier.fillMaxWidth()) { Text("Done: see results") }
+                if (s.grid == null) Hint("Results unlock after $need readings.")
             }
-            Button(onClick = vm::showResults, enabled = s.grid != null && !s.measuring, modifier = Modifier.fillMaxWidth()) { Text("Done: see results") }
-            if (s.grid == null) Hint("Results unlock after $need readings.")
         }
     }
-    item {
+    if (!s.meshHelper) item {
+        Panel("Multi-phone session") {
+            if (s.meshHosting) {
+                Text(s.meshInfo, style = MaterialTheme.typography.bodySmall, color = Teal)
+                Button(onClick = { onOpenMesh(true) }, modifier = Modifier.fillMaxWidth()) { Text("Open the session") }
+            } else {
+                Hint("More phones measure at the same time and the map fills in faster.")
+                OutlinedButton(onClick = { onOpenMesh(true) }, enabled = !s.measuring, modifier = Modifier.fillMaxWidth()) { Text("Host a session") }
+            }
+        }
+    }
+    if (!s.meshHelper) item {
         OutlinedButton(onClick = vm::newSurvey, modifier = Modifier.fillMaxWidth()) { Text("New survey (different room)") }
         Hint("Readings are saved automatically and listed under Saved surveys on the first step.")
     }

@@ -49,6 +49,13 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import com.example.wifisensemobile.mesh.HelperStatus
+import com.example.wifisensemobile.mesh.HelperState
+import com.example.wifisensemobile.mesh.HostState
+import com.example.wifisensemobile.mesh.MeshController
+import com.example.wifisensemobile.mesh.PeerStatus
+import com.example.wifisensemobile.mesh.Phase
+import com.example.wifisensemobile.mesh.Role as MeshRole
 
 const val LAYER_HOTSPOT = "hotspot"
 const val LAYER_BEST = "best"
@@ -116,7 +123,15 @@ data class SurveyUiState(
     /** The "hold the phone the same way" tip, shown until dismissed once. */
     val showTip: Boolean = false,
     val stepsUi: StepsUiState = StepsUiState(),
-    val arUi: ArUiState = ArUiState()
+    val arUi: ArUiState = ArUiState(),
+    /** This phone is a helper in someone else's session: the plan is the host's, readings go to the host, nothing is saved here. */
+    val meshHelper: Boolean = false,
+    /** The host's "go here" spot for this helper. */
+    val meshTarget: Point2? = null,
+    /** One line about the session for the banner ("2 phones connected", "Calibrating..."); empty when none. */
+    val meshInfo: String = "",
+    /** This phone hosts a running session. */
+    val meshHosting: Boolean = false
 ) {
     /** Every wall the signal model sees: room edges, free walls and obstacle edges, openings cut out. */
     val walls: List<Wall> get() = plan.derivedWalls()
@@ -130,6 +145,7 @@ class MapViewModel(
     private val arAvailable: Boolean = false,
     private val sensors: MotionSensors = NoMotionSensors,
     private val backdrops: BackdropFiles = NoBackdropFiles,
+    private val mesh: MeshController? = null,
     private val clock: () -> Long = SystemClock::elapsedRealtime
 ) : ViewModel() {
     val scan: StateFlow<ScanUiState> = scans.state
@@ -144,6 +160,53 @@ class MapViewModel(
 
     val savedSurveys: StateFlow<List<SavedSurvey>> =
         surveys.saved.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+
+    // ---------------------------------------------------------------- multi-phone session
+
+    private var lastMeshPoints: List<SurveyPoint> = emptyList()
+
+    init {
+        mesh?.let { m ->
+            viewModelScope.launch { m.host.collect(::onHost) }
+            viewModelScope.launch { m.helper.collect(::onHelper) }
+        }
+    }
+
+    /** Host side: the merged helper readings replace this session's earlier ones in the survey. */
+    internal fun onHost(h: HostState?) {
+        if (h == null) { _survey.update { it.copy(meshHosting = false, meshInfo = "") }; return }
+        val running = h.phase != Phase.STOPPED
+        val phones = h.peers.count { it.status == PeerStatus.ACTIVE }
+        val info = if (running) "Session ${h.code}: $phones phone(s) connected, ${h.totalSamples} reading(s) received." else "Session ended. ${h.totalSamples} reading(s) kept in this survey."
+        val changed = h.points != lastMeshPoints
+        lastMeshPoints = h.points
+        _survey.update { s ->
+            val next = s.copy(meshHosting = running, meshInfo = info)
+            if (changed && s.room != null && s.hotspotPos != null) next.copy(points = s.points.filter { it.sessionId != h.sessionId } + h.points).remodel() else next
+        }
+        if (changed) viewModelScope.launch { persist() }
+    }
+
+    /** Helper side: the first time the host's plan arrives, the Measure step is set up from it. */
+    internal fun onHelper(h: HelperState?) {
+        val s = _survey.value
+        if (h == null) { if (s.meshHelper) _survey.value = freshSurvey(); return }
+        if (h.status == HelperStatus.ENDED) { if (s.meshHelper) _survey.value = freshSurvey().copy(message = h.message); return }
+        val plan = h.plan; val hs = h.hotspot
+        if (plan != null && hs != null && !s.meshHelper && (h.status == HelperStatus.JOINED || h.status == HelperStatus.CALIBRATING)) {
+            stopWalk(); stopAr()
+            _survey.value = freshSurvey().copy(stage = SurveyStage.MEASURE, editor = EditorState().loaded(plan), room = plan.bounds(), plan = plan, hotspotPos = hs,
+                hotspotSsid = h.ssid, hotspotBssid = h.bssid, meshHelper = true, message = "Joined the host's session. Measure where the host asks.").remodel()
+            scans.setMyHotspot(h.bssid)
+        }
+        if (_survey.value.meshHelper) {
+            val info = when (h.status) {
+                HelperStatus.CALIBRATING -> "Calibrating: keep this phone right next to the host's phone."
+                else -> "Connected as ${h.role?.name?.lowercase()}. ${h.sent} reading(s) sent" + if (h.unacked > 0) ", ${h.unacked} waiting." else "."
+            }
+            _survey.update { it.copy(meshTarget = h.target, meshInfo = info) }
+        }
+    }
 
     // ---------------------------------------------------------------- room
 
@@ -255,6 +318,9 @@ class MapViewModel(
     /** A tap on the plan while measuring: where the user stands (Taps), a waypoint (Steps) or the AR alignment spot. */
     fun tapPlan(pos: Point2) {
         val s = _survey.value
+        if (s.meshHelper && mesh?.helper?.value?.role == MeshRole.ANCHOR) {      // an anchor only says where it stands; it then measures on its own
+            mesh.setAnchorPosition(pos); _survey.update { it.copy(message = "Anchor placed at (${formatMetres(pos.x)}, ${formatMetres(pos.y)}) m. Leave the phone here; it measures by itself.") }; return
+        }
         when (s.mode) {
             PositionMode.STEPS -> _survey.update { it.copy(stepsUi = it.stepsUi.copy(pending = pos)) }
             PositionMode.AR -> if (s.arUi.stage == ArStage.SECOND) _survey.update { it.copy(arUi = it.arUi.copy(pending = pos)) }
@@ -278,6 +344,7 @@ class MapViewModel(
                 return@launch
             }
             val p = rssi.point.copy(x = pos.x, y = pos.y, z = z)
+            if (s.meshHelper) mesh?.submit(p)
             val spread = p.stdDev?.let { " ±${"%.1f".format(it)}" }.orEmpty()
             _survey.update {
                 val pts = it.points + p
@@ -319,6 +386,7 @@ class MapViewModel(
         }
         val placed = w.close(Waypoint(at, now))
         val pts = placed.map { it.item.copy(x = it.pos.x, y = it.pos.y) }
+        if (s.meshHelper) pts.forEach { mesh?.submit(it) }
         _survey.update {
             it.copy(points = it.points + pts, message = "Waypoint set. ${pts.size} reading(s) placed on your corrected path.").remodel()
         }
@@ -491,6 +559,8 @@ class MapViewModel(
 
     private suspend fun persist() {
         val s = _survey.value
+        if (s.meshHelper) return
+        mesh?.setHostReadings(s.points.filter { it.sessionId == null }.map { it.pos })
         val room = s.room ?: return
         val hs = s.hotspotPos ?: return
         val id = surveys.save(s.savedSurveyId, s.plan, hs, s.hotspotSsid, s.hotspotBssid, s.points, s.backdrop)
