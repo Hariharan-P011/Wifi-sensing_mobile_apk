@@ -32,7 +32,7 @@ Goal: answer *"why is my Wi-Fi bad here, and what do I change?"* Android only.
 - **Done when:** unit tests recover known wall losses from synthetic data; on a real survey the losses look plausible.
 
 **Status: done** (real-survey plausibility is a pending device check, see `DEVICE_CHECKS.md` 12-15). Defaults chosen:
-- Samples: 6 per connected-link reading. A scan reading is 1 sample (Android throttles scans), so it has no spread. Only stats are stored (median, count, stdDev), not raw samples.
+- Samples: 5 per connected-link reading, 1.1 s apart (Android refreshes the connected RSSI about once a second; closer samples are duplicates and showed a false +-0.0). A scan reading is 1 sample (Android throttles scans), so it has no spread. Only stats are stored (median, count, stdDev), not raw samples.
 - Outliers: more than 2 x MAD from the median, with MAD floored at 1 dB (RSSI is integer-valued), keeping at least 3. Spread above 4 dB draws the point faded.
 - Wall priors (dB): drywall 3, wood/door 4, glass 2, brick 8, concrete 12, metal 20 (`Walls.kt`). Fit: exponent pulled toward 3.0, each loss toward its prior; exponent clamped 1.6-5 and losses 0-25 dB, then refit with clamped values fixed.
 - "Data on both sides" for a wall means at least one reading whose line to the AP crosses it and at least one that does not; otherwise it stays at its prior and is labelled "prior".

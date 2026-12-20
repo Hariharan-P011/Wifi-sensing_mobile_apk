@@ -177,7 +177,7 @@ class ScanRepository(
             val samples = ArrayList<Int>()
             repeat(ReadingStatistics.DEFAULT_SAMPLES) {
                 scanner.connectedAp()?.takeIf { c -> c.bssid.equals(bssid, true) }?.let { c -> samples += c.rssi }
-                delay(350)
+                delay(ReadingStatistics.SAMPLE_INTERVAL_MS)
             }
             if (samples.isNotEmpty()) {
                 val r = ReadingStatistics.summarize(samples.map { it.toDouble() })

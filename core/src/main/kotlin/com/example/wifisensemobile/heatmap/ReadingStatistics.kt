@@ -10,7 +10,9 @@ data class ReadingStats(val median: Double, val stdDev: Double, val count: Int, 
 }
 
 object ReadingStatistics {
-    const val DEFAULT_SAMPLES = 6
+    /** Android refreshes the connected link's RSSI about once a second, so samples closer together are duplicates. */
+    const val DEFAULT_SAMPLES = 5
+    const val SAMPLE_INTERVAL_MS = 1100L
     const val WIDE_SPREAD_DB = 4.0
     private const val MAD_LIMIT = 2.0
     /** RSSI comes in 1 dB steps, so MAD is often 0; floor it so +-1 dB is never an "outlier". */

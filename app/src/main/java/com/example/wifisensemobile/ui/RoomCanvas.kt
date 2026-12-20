@@ -133,7 +133,9 @@ fun RoomCanvas(
             drawCircle(Color.White, 6f, o, alpha = a)
             if (showValues) {
                 val text = it.rssi.toInt().toString() + (it.stdDev?.let { sd -> " ±${"%.1f".format(sd)}" } ?: "")
-                drawText(measurer, text, Offset(o.x + 10f, o.y - 28f), label.copy(color = Color.White.copy(alpha = a)))
+                val tl = measurer.measure(text, label.copy(color = Color.White.copy(alpha = a)), softWrap = false)
+                val x = if (o.x + 10f + tl.size.width > size.width) o.x - 10f - tl.size.width else o.x + 10f   // flip left at the edge
+                drawText(tl, topLeft = Offset(x, o.y - 28f))
             }
         }
         overlay.pending?.let { drawCircle(amber, 16f, px(it), style = Stroke(4f)) }
