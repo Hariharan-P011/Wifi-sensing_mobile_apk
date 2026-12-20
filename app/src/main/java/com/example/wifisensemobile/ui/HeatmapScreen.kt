@@ -41,7 +41,10 @@ import com.example.wifisensemobile.heatmap.CoverageVerdict
 import com.example.wifisensemobile.heatmap.HeatColors
 import com.example.wifisensemobile.heatmap.HeatmapModel
 import com.example.wifisensemobile.heatmap.Room
+import com.example.wifisensemobile.heatmap.WallFit
 import com.example.wifisensemobile.heatmap.WallMaterial
+import com.example.wifisensemobile.heatmap.WallModel
+import kotlin.math.roundToInt
 import com.example.wifisensemobile.model.WifiNetwork
 import com.example.wifisensemobile.data.SavedSurvey
 import com.example.wifisensemobile.data.ScanUiState
@@ -164,7 +167,7 @@ private fun LazyListScope.measureStep(vm: MapViewModel, s: SurveyUiState) {
             if (s.message.isNotBlank()) Text(s.message, style = MaterialTheme.typography.bodySmall, color = Teal)
             Box {
                 RoomCanvas(room, s.hotspotPos, s.points, s.grid, s.showValues, onTap = vm::tapPlan,
-                    walls = s.walls, draftStart = s.wallStart, draftEnd = s.wallEnd)
+                    walls = s.walls, wallLabels = wallLabels(s), draftStart = s.wallStart, draftEnd = s.wallEnd)
             }
             if (s.grid != null) Legend() else Hint("Tap $need different spots (near, middle and far from the hotspot works best) and the full-room map is drawn.")
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -183,6 +186,7 @@ private fun LazyListScope.measureStep(vm: MapViewModel, s: SurveyUiState) {
     val hs = s.hotspotPos
     if (grid != null && hs != null) {
         item { CoveragePanel(room, s) }
+        s.fit?.let { f -> item { ModelPanel(f) } }
     }
     item {
         OutlinedButton(onClick = vm::newSurvey, modifier = Modifier.fillMaxWidth()) { Text("New survey (different room)") }
@@ -210,7 +214,6 @@ private fun WallControls(vm: MapViewModel, s: SurveyUiState) {
 @Composable
 private fun CoveragePanel(room: Room, s: SurveyUiState) {
     val summary = remember(s.grid, s.points, s.hotspotPos) { HeatmapModel.summarize(s.grid!!, room, s.hotspotPos!!) }
-    val fit = remember(s.points, s.hotspotPos) { HeatmapModel.fit(s.hotspotPos!!, s.points) }
     Panel("Coverage summary") {
         val color = when (summary.verdict) {
             CoverageVerdict.EXCELLENT -> Good; CoverageVerdict.GOOD -> Teal
@@ -224,11 +227,31 @@ private fun CoveragePanel(room: Room, s: SurveyUiState) {
         StatRow("Average", "${"%.0f".format(summary.averageRssi)} dBm")
         StatRow("Weakest spot", "${"%.0f".format(summary.weakestRssi)} dBm at (${"%.1f".format(summary.weakest.x)}, ${"%.1f".format(summary.weakest.y)}) m")
         StatRow("Strongest", "${"%.0f".format(summary.strongestRssi)} dBm")
-        Hint(
-            "Model: path-loss exponent ${"%.1f".format(fit.exponent)}" +
-                (if (fit.dataDriven) " (fitted to your readings)" else " (typical indoor value, readings were at similar distances)") +
-                ". Areas far from every reading are estimated, so add more readings in weak corners to firm up the map."
-        )
+        Hint("Areas far from every reading are estimated, so add more readings in weak corners to firm up the map.")
+    }
+}
+
+/** Label drawn on each wall: material and fitted loss, or the prior when no readings were on both sides. */
+private fun wallLabels(s: SurveyUiState): List<String> = s.walls.mapIndexed { i, w ->
+    val f = s.fit?.walls?.getOrNull(i)
+    when {
+        f == null -> w.material.label
+        f.hasData -> "${f.loss.roundToInt()} dB"
+        else -> "${f.loss.roundToInt()} dB prior"
+    }
+}
+
+@Composable
+internal fun ModelPanel(f: WallFit) {
+    Panel("Model") {
+        StatRow("Signal at 1 m (P0)", "${"%.0f".format(f.p0)} dBm")
+        StatRow("Path-loss exponent (n)", "${"%.1f".format(f.exponent)}" + if (f.dataDriven) "" else " (typical, readings at similar distances)")
+        StatRow("Error at your readings (RMSE)", "${"%.1f".format(f.rmse)} dB")
+        StatRow("Leave-one-out error", f.looRmse?.let { "${"%.1f".format(it)} dB" } ?: "needs 3+ readings")
+        if ((f.looRmse ?: 0.0) > WallModel.LOO_WEAK_DB)
+            Text("The model fits weakly here: add readings on both sides of walls.", color = Amber)
+        if (f.walls.any { !it.hasData })
+            Hint("Walls marked \"prior\" have no readings on both sides, so they use the typical value for their material.")
     }
 }
 

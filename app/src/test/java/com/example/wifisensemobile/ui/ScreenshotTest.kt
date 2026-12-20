@@ -22,7 +22,9 @@ import com.example.wifisensemobile.database.WifiDatabase
 import com.example.wifisensemobile.drone.DroneDetector
 import com.example.wifisensemobile.heatmap.Point2
 import com.example.wifisensemobile.heatmap.Room as RoomSize
+import com.example.wifisensemobile.heatmap.FittedWall
 import com.example.wifisensemobile.heatmap.SurveyPoint
+import com.example.wifisensemobile.heatmap.WallFit
 import com.example.wifisensemobile.heatmap.Wall
 import com.example.wifisensemobile.heatmap.WallMaterial
 import com.example.wifisensemobile.model.Band
@@ -104,6 +106,17 @@ class ScreenshotTest {
 
     @Test fun mapLight() { val vm = mapViewModel(); shot("map", false) { MapContent(vm) } }
     @Test fun mapDark() { val vm = mapViewModel(); shot("map", true) { MapContent(vm) } }
+
+    @Test fun modelPanelLight() = shot("model", false) { ModelPanel(weakFit) }
+    @Test fun modelPanelDark() = shot("model", true) { ModelPanel(weakFit) }
+
+    private val weakFit = WallFit(
+        p0 = -38.0, exponent = 3.2, dataDriven = true, rmse = 3.4, looRmse = 7.1,
+        walls = listOf(
+            FittedWall(Wall(2.0, 0.0, 2.0, 2.6, WallMaterial.DRYWALL), 4.5, true),
+            FittedWall(Wall(4.2, 1.2, 4.2, 4.0, WallMaterial.BRICK), 8.0, false)
+        )
+    )
 
     /** The Map tab on a loaded survey, built through the real ViewModel over an in-memory database. */
     @Composable
