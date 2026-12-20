@@ -29,7 +29,10 @@ data class SurveyPoint(
     /** Every AP heard at this point (scan readings only). */
     val aps: List<ApReading> = emptyList(),
     /** Height above the survey start in metres (AR mode); null when unknown. */
-    val z: Double? = null
+    val z: Double? = null,
+    /** Phone and session that produced this reading (multi-phone survey); null for the user's own phone. */
+    val deviceId: String? = null,
+    val sessionId: String? = null
 ) {
     val pos: Point2 get() = Point2(x, y)
 }
