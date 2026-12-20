@@ -53,7 +53,7 @@ import kotlinx.coroutines.launch
 const val LAYER_HOTSPOT = "hotspot"
 const val LAYER_BEST = "best"
 
-enum class SurveyStage { PLAN, HOTSPOT, MEASURE }
+enum class SurveyStage { PLAN, HOTSPOT, MEASURE, RESULTS }
 
 enum class ArStage { IDLE, AT_HOTSPOT, SECOND, TRACKING }
 
@@ -215,6 +215,13 @@ class MapViewModel(
     }
 
     private fun persistIfSaved() { if (_survey.value.savedSurveyId != null) viewModelScope.launch { persist() } }
+
+    /** Measure -> Results: the map, model and coverage summary. Needs the map to exist. */
+    fun showResults() {
+        if (_survey.value.grid == null) return
+        stopWalk(); stopAr()
+        _survey.update { it.copy(stage = SurveyStage.RESULTS, message = "") }
+    }
 
     /** Back to the plan editor from the Measure step, keeping the readings. */
     fun editPlanFromMeasure() {

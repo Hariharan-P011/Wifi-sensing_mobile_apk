@@ -63,7 +63,14 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.runtime.LaunchedEffect
 import com.example.wifisensemobile.heatmap.WallFit
 import com.example.wifisensemobile.data.formatMetres
+import com.example.wifisensemobile.plan.Guidance
 import com.example.wifisensemobile.plan.Plan
+import com.example.wifisensemobile.heatmap.Point2
+import androidx.compose.foundation.border
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material3.Icon
 import com.example.wifisensemobile.heatmap.WallMaterial
 import com.example.wifisensemobile.heatmap.WallModel
 import kotlin.math.roundToInt
@@ -83,19 +90,39 @@ fun HeatmapScreen(vm: MapViewModel, scan: ScanUiState, survey: SurveyUiState, sa
         Modifier.fillMaxSize(), contentPadding = ScreenPadding, verticalArrangement = ScreenGap
     ) {
         item {
-            ScreenTitle(
-                "Signal survey",
-                when (survey.stage) {
-                    SurveyStage.PLAN -> "Step 1 of 3: draw the floor plan"
-                    SurveyStage.HOTSPOT -> "Step 2 of 3: where is the hotspot?"
-                    SurveyStage.MEASURE -> "Step 3 of 3: walk the room and take readings"
-                }
-            )
+            ScreenTitle("Signal survey")
+            Spacer(Modifier.height(Dimens.s))
+            StepHeader(survey.stage)
         }
         when (survey.stage) {
             SurveyStage.PLAN -> planStep(vm, survey, saved)
             SurveyStage.HOTSPOT -> hotspotStep(vm, scan, survey, onScan)
             SurveyStage.MEASURE -> measureStep(vm, survey)
+            SurveyStage.RESULTS -> resultsStep(vm, survey)
+        }
+    }
+}
+
+private val stepLabels = listOf("Plan", "Hotspot", "Measure", "Results")
+
+/** Plan, Hotspot, Measure, Results: done steps show a tick, the current one is highlighted. */
+@Composable
+internal fun StepHeader(current: SurveyStage) {
+    val now = current.ordinal
+    Row(Modifier.fillMaxWidth().semantics { contentDescription = "Step ${now + 1} of 4: ${stepLabels[now]}" }, horizontalArrangement = Arrangement.SpaceBetween) {
+        stepLabels.forEachIndexed { i, label ->
+            val active = i == now
+            val color = if (i <= now) MaterialTheme.colorScheme.primary else Muted
+            Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(Dimens.xs)) {
+                Box(
+                    Modifier.size(28.dp).background(if (active) color else Color.Transparent, CircleShape).border(2.dp, color, CircleShape),
+                    contentAlignment = Alignment.Center
+                ) {
+                    if (i < now) Icon(Icons.Filled.Check, null, Modifier.size(16.dp), tint = color)
+                    else Text("${i + 1}", style = MaterialTheme.typography.labelMedium, color = if (active) MaterialTheme.colorScheme.onPrimary else color)
+                }
+                Text(label, style = MaterialTheme.typography.labelMedium, color = color, fontWeight = if (active) FontWeight.Bold else FontWeight.Normal)
+            }
         }
     }
 }
@@ -231,28 +258,68 @@ private fun LazyListScope.measureStep(vm: MapViewModel, s: SurveyUiState) {
             )
             if (s.measuring) LinearProgressIndicator(Modifier.fillMaxWidth())
             if (s.message.isNotBlank()) Text(s.message, style = MaterialTheme.typography.bodySmall, color = Teal)
-            LayerView(vm, s, room, need)
+            val readings = s.points.map { it.pos }
+            val next = remember(s.plan, readings, s.hotspotPos) { Guidance.nextSpot(s.plan, readings, s.hotspotPos) }
+            LayerView(vm, s, room, need, results = false, suggestion = next)
+            NextSpotHints(s, next)
             ModeControls(vm, s)
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Checkbox(checked = s.showValues, onCheckedChange = vm::setShowValues)
                 Text("Show values")
             }
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(Dimens.s)) {
                 OutlinedButton(onClick = vm::deleteLast, enabled = s.points.isNotEmpty() && !s.measuring) { Text("Delete last") }
                 OutlinedButton(onClick = vm::resetWalk, enabled = s.points.isNotEmpty() && !s.measuring) { Text("Reset walk") }
                 OutlinedButton(onClick = { vm.backTo(SurveyStage.HOTSPOT) }) { Text("Move hotspot") }
+                OutlinedButton(onClick = vm::editPlanFromMeasure, enabled = !s.measuring) { Text("Edit plan") }
             }
-            OutlinedButton(onClick = vm::editPlanFromMeasure, enabled = !s.measuring) { Text("Edit plan") }
+            Button(onClick = vm::showResults, enabled = s.grid != null && !s.measuring, modifier = Modifier.fillMaxWidth()) { Text("Done: see results") }
+            if (s.grid == null) Hint("Results unlock after $need readings.")
         }
     }
-    val grid = s.grid
+    item {
+        OutlinedButton(onClick = vm::newSurvey, modifier = Modifier.fillMaxWidth()) { Text("New survey (different room)") }
+        Hint("Readings are saved automatically and listed under Saved surveys on the first step.")
+    }
+}
+
+/** "Stand here next" and the one-sided-wall prompt, under the plan. */
+@Composable
+private fun NextSpotHints(s: SurveyUiState, next: Point2?) {
     val hs = s.hotspotPos
-    if (grid != null && hs != null) {
+    if (next != null) Text(
+        "Stand here next: (${"%.1f".format(next.x)}, ${"%.1f".format(next.y)}) m, the spot farthest from your readings (green ring on the plan).",
+        style = MaterialTheme.typography.bodyMedium, color = Good
+    )
+    if (hs != null && s.points.size >= 3) {
+        val hint = remember(s.plan, hs, s.points) { Guidance.wallHint(s.plan, hs, s.points.map { it.pos }) }
+        if (hint != null) Text(
+            "Add a reading on the other side of the ${hint.wall.material.label.lowercase()} wall, for example near (${"%.1f".format(hint.at.x)}, ${"%.1f".format(hint.at.y)}) m, so its loss can be measured.",
+            style = MaterialTheme.typography.bodyMedium, color = Amber
+        )
+    }
+}
+
+private fun LazyListScope.resultsStep(vm: MapViewModel, s: SurveyUiState) {
+    val room = s.room ?: return
+    item {
+        Panel("Signal map") {
+            LayerView(vm, s, room, HeatmapModel.MIN_POINTS_FOR_MAP, results = true, suggestion = null)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Checkbox(checked = s.showValues, onCheckedChange = vm::setShowValues)
+                Text("Show values")
+            }
+        }
+    }
+    if (s.grid != null && s.hotspotPos != null) {
         item { CoveragePanel(room, s) }
         s.fit?.let { f -> item { ModelPanel(f) } }
     }
     item {
-        OutlinedButton(onClick = vm::newSurvey, modifier = Modifier.fillMaxWidth()) { Text("New survey (different room)") }
+        Row(horizontalArrangement = Arrangement.spacedBy(Dimens.s), modifier = Modifier.fillMaxWidth()) {
+            OutlinedButton(onClick = { vm.backTo(SurveyStage.MEASURE) }) { Text("Add readings") }
+            Button(onClick = vm::newSurvey, modifier = Modifier.weight(1f)) { Text("New survey") }
+        }
         Hint("Readings are saved automatically and listed under Saved surveys on the first step.")
     }
 }
@@ -285,7 +352,8 @@ private val apPalette = listOf(
 /** The plan with its layer picker (surveyed hotspot, other APs, best AP) and the matching legend. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun LayerView(vm: MapViewModel, s: SurveyUiState, room: Room, need: Int) {
+private fun LayerView(vm: MapViewModel, s0: SurveyUiState, room: Room, need: Int, results: Boolean, suggestion: Point2?) {
+    val s = if (results) s0 else s0.copy(layer = LAYER_HOTSPOT)           // layers are a Results feature; measuring always shows the surveyed hotspot
     val hotspotMap = s.grid?.let { g ->
         val band = s.points.firstOrNull { it.bssid.equals(s.hotspotBssid, true) }?.band.orEmpty()
         ApMap(s.hotspotBssid, s.hotspotSsid, band, g, true, s.points.size)
@@ -301,7 +369,7 @@ private fun LayerView(vm: MapViewModel, s: SurveyUiState, room: Room, need: Int)
         other != null -> other.grid
         else -> s.grid
     }
-    if (s.apMaps.isNotEmpty()) {
+    if (results && s.apMaps.isNotEmpty()) {
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             FilterChip(s.layer == LAYER_HOTSPOT, { vm.selectLayer(LAYER_HOTSPOT) }, { Text("${s.hotspotSsid.ifBlank { "Hotspot" }} (surveyed)") })
             s.apMaps.forEach { m -> FilterChip(s.layer == m.bssid, { vm.selectLayer(m.bssid) }, { Text(m.name) }) }
@@ -312,8 +380,8 @@ private fun LayerView(vm: MapViewModel, s: SurveyUiState, room: Room, need: Int)
             bands.forEach { b -> FilterChip(s.bandFilter == b, { vm.setBandFilter(b) }, { Text(b) }) }
         }
     }
-    RoomCanvas(room, s.hotspotPos, s.points, grid, s.showValues, onTap = vm::tapPlan,
-        walls = s.walls, wallLabels = wallLabels(s), plan = s.plan, overlay = overlayOf(s),
+    RoomCanvas(room, s.hotspotPos, s.points, grid, s.showValues, onTap = if (results) ({ _ -> }) else vm::tapPlan,
+        walls = s.walls, wallLabels = wallLabels(s), plan = s.plan, overlay = overlayOf(s).copy(suggestion = suggestion),
         cellColor = if (showBest) { c, r ->
             val g = best!!.grid
             lerp(Color(0xFF0B1A24), apPalette[best.apAt(c, r) % apPalette.size], (0.3f + 0.7f * ((g.at(c, r) + 90.0) / 50.0).coerceIn(0.0, 1.0)).toFloat())

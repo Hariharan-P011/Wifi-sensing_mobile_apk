@@ -32,7 +32,9 @@ data class PlanOverlay(
     val correctedPath: List<Point2> = emptyList(),
     val livePath: List<Point2> = emptyList(),
     val liveDot: Point2? = null,
-    val pending: Point2? = null
+    val pending: Point2? = null,
+    /** "Stand here next": the suggested spot for the next reading. */
+    val suggestion: Point2? = null
 )
 
 /**
@@ -139,6 +141,11 @@ fun RoomCanvas(
                 val x = if (o.x + 10f + tl.size.width > size.width) o.x - 10f - tl.size.width else o.x + 10f   // flip left at the edge
                 drawText(tl, topLeft = Offset(x, o.y - 28f))
             }
+        }
+        overlay.suggestion?.let {
+            val c = px(it)
+            drawCircle(Color(0xFF4ADE80), 20f, c, style = Stroke(5f, pathEffect = PathEffect.dashPathEffect(floatArrayOf(10f, 8f))))
+            drawText(measurer, "next", Offset(c.x - 14f, c.y + 24f), label.copy(color = Color(0xFF4ADE80)))
         }
         overlay.pending?.let { drawCircle(amber, 16f, px(it), style = Stroke(4f)) }
         overlay.liveDot?.let {

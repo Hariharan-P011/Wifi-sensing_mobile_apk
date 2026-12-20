@@ -107,10 +107,17 @@ class ScreenshotTest {
     @Test fun droneLight() = shot("drone", false) { DroneScreen(scan, {}, {}) }
     @Test fun droneDark() = shot("drone", true) { DroneScreen(scan, {}, {}) }
 
-    @Test fun mapLight() { val vm = mapViewModel(); shot("map", false) { MapContent(vm) } }
-    @Test fun mapDark() { val vm = mapViewModel(); shot("map", true) { MapContent(vm) } }
-    @Test fun mapBestApLight() { val vm = mapViewModel(); vm.selectLayer(LAYER_BEST); shot("map-best", false) { MapContent(vm) } }
-    @Test fun mapBestApDark() { val vm = mapViewModel(); vm.selectLayer(LAYER_BEST); shot("map-best", true) { MapContent(vm) } }
+    // The Results step (map, layers, summary), the best-AP layer, and the other guided steps.
+    @Test fun mapLight() { val vm = mapViewModel(results = true); shot("map", false) { MapContent(vm) } }
+    @Test fun mapDark() { val vm = mapViewModel(results = true); shot("map", true) { MapContent(vm) } }
+    @Test fun mapBestApLight() { val vm = mapViewModel(results = true); vm.selectLayer(LAYER_BEST); shot("map-best", false) { MapContent(vm) } }
+    @Test fun mapBestApDark() { val vm = mapViewModel(results = true); vm.selectLayer(LAYER_BEST); shot("map-best", true) { MapContent(vm) } }
+    @Test fun stepMeasureLight() { val vm = mapViewModel(); shot("step-measure", false) { MapContent(vm) } }
+    @Test fun stepMeasureDark() { val vm = mapViewModel(); shot("step-measure", true) { MapContent(vm) } }
+    @Test fun stepPlanLight() { val vm = planViewModel(); shot("step-plan", false) { MapContent(vm) } }
+    @Test fun stepPlanDark() { val vm = planViewModel(); shot("step-plan", true) { MapContent(vm) } }
+    @Test fun stepHotspotLight() { val vm = hotspotViewModel(); shot("step-hotspot", false) { MapContent(vm) } }
+    @Test fun stepHotspotDark() { val vm = hotspotViewModel(); shot("step-hotspot", true) { MapContent(vm) } }
 
     @Test fun modelPanelLight() = shot("model", false) { ModelPanel(weakFit) }
     @Test fun modelPanelDark() = shot("model", true) { ModelPanel(weakFit) }
@@ -131,7 +138,20 @@ class ScreenshotTest {
         HeatmapScreen(vm, scan, state, saved) {}
     }
 
-    private fun mapViewModel(): MapViewModel {
+    private fun planViewModel(): MapViewModel = bareViewModel().also { it.setPlan(PlanScreenshotTest().twoRooms().plan) }
+
+    private fun hotspotViewModel(): MapViewModel = planViewModel().also {
+        it.confirmPlan(); it.placeHotspot(Point2(1.5, 2.0)); it.chooseHotspotNetwork(networks[0])
+    }
+
+    private fun bareViewModel(): MapViewModel {
+        val ctx = ApplicationProvider.getApplicationContext<Context>()
+        shadowOf(ctx.getSystemService(Context.WIFI_SERVICE) as WifiManager).setScanResults(emptyList())
+        val db = Room.inMemoryDatabaseBuilder(ctx, WifiDatabase::class.java).allowMainThreadQueries().build()
+        return MapViewModel(ScanRepository(ctx, WifiScanner(ctx), db.wifiScanDao(), CoroutineScope(SupervisorJob())), SurveyRepository(db))
+    }
+
+    private fun mapViewModel(results: Boolean = false): MapViewModel {
         val ctx = ApplicationProvider.getApplicationContext<Context>()
         // Robolectric's WifiManager returns null scan results until told otherwise.
         shadowOf(ctx.getSystemService(Context.WIFI_SERVICE) as WifiManager).setScanResults(emptyList())
@@ -154,7 +174,7 @@ class ScreenshotTest {
             vm.loadSurvey(id)
             repeat(100) {
                 shadowOf(Looper.getMainLooper()).idle()
-                if (vm.survey.value.stage == SurveyStage.MEASURE) return@also
+                if (vm.survey.value.stage == SurveyStage.MEASURE) { if (results) vm.showResults(); return@also }
                 Thread.sleep(50)
             }
             error("survey did not load")
