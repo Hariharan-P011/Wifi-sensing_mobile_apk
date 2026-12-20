@@ -13,6 +13,8 @@ import com.example.wifisensemobile.heatmap.Point2
 import com.example.wifisensemobile.heatmap.Room
 import com.example.wifisensemobile.heatmap.SurveyPoint
 import com.example.wifisensemobile.heatmap.Wall
+import com.example.wifisensemobile.heatmap.WallFit
+import com.example.wifisensemobile.heatmap.WallModel
 import com.example.wifisensemobile.heatmap.WallMaterial
 import com.example.wifisensemobile.model.WifiNetwork
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -39,6 +41,7 @@ data class SurveyUiState(
     val savedSurveyId: Long? = null,
     val showValues: Boolean = true,
     val grid: HeatGrid? = null,
+    val fit: WallFit? = null,
     val fieldError: String? = null,
     val walls: List<Wall> = emptyList(),
     /** Add-wall mode: two taps on the plan, then a material. */
@@ -87,7 +90,7 @@ class MapViewModel(
     fun confirmHotspot() {
         val s = _survey.value
         if (s.hotspotPos == null || s.hotspotBssid.isBlank()) return
-        _survey.update { it.copy(stage = SurveyStage.MEASURE, points = emptyList(), grid = null, savedSurveyId = null,
+        _survey.update { it.copy(stage = SurveyStage.MEASURE, points = emptyList(), grid = null, fit = null, savedSurveyId = null,
             message = "Stand somewhere in the room and tap that spot on the plan.") }
     }
 
@@ -115,14 +118,14 @@ class MapViewModel(
         val a = s.wallStart ?: return
         val b = s.wallEnd ?: return
         val walls = s.walls + Wall(a.x, a.y, b.x, b.y, material)
-        _survey.update { it.copy(walls = walls, wallStart = null, wallEnd = null, message = "Wall added. Tap to add another, or press Done.") }
+        _survey.update { it.copy(walls = walls, wallStart = null, wallEnd = null, message = "Wall added. Tap to add another, or press Done.").remodel() }
         viewModelScope.launch { persist() }
     }
 
     fun cancelWall() = _survey.update { it.copy(wallStart = null, wallEnd = null, message = "") }
 
     fun deleteLastWall() {
-        _survey.update { it.copy(walls = it.walls.dropLast(1), message = "Removed the last wall.") }
+        _survey.update { it.copy(walls = it.walls.dropLast(1), message = "Removed the last wall.").remodel() }
         viewModelScope.launch { persist() }
     }
 
@@ -145,21 +148,21 @@ class MapViewModel(
             val spread = p.stdDev?.let { " ±${"%.1f".format(it)}" }.orEmpty()
             _survey.update {
                 val pts = it.points + p
-                it.copy(measuring = false, points = pts, grid = gridFor(it, pts),
+                it.copy(measuring = false, points = pts,
                     message = "Done: ${"%.1f".format(p.rssi)}$spread dBm at (${formatMetres(pos.x)}, ${formatMetres(pos.y)}) m. ${rssi.note}" +
-                        if (pts.size < HeatmapModel.MIN_POINTS_FOR_MAP) " ${HeatmapModel.MIN_POINTS_FOR_MAP - pts.size} more to build the map." else "")
+                        if (pts.size < HeatmapModel.MIN_POINTS_FOR_MAP) " ${HeatmapModel.MIN_POINTS_FOR_MAP - pts.size} more to build the map." else "").remodel()
             }
             persist()
         }
     }
 
     fun deleteLast() {
-        _survey.update { val p = it.points.dropLast(1); it.copy(points = p, grid = gridFor(it, p), message = "Removed the last reading.") }
+        _survey.update { val p = it.points.dropLast(1); it.copy(points = p, message = "Removed the last reading.").remodel() }
         viewModelScope.launch { persist() }
     }
 
     fun resetWalk() {
-        _survey.update { it.copy(points = emptyList(), grid = null, message = "Walk reset. Tap a spot to start again.") }
+        _survey.update { it.copy(points = emptyList(), message = "Walk reset. Tap a spot to start again.").remodel() }
         viewModelScope.launch { persist() }
     }
 
@@ -167,10 +170,13 @@ class MapViewModel(
 
     fun newSurvey() { _survey.value = SurveyUiState() }
 
-    private fun gridFor(s: SurveyUiState, pts: List<SurveyPoint>): HeatGrid? {
-        val room = s.room ?: return null
-        val hs = s.hotspotPos ?: return null
-        return if (pts.size >= HeatmapModel.MIN_POINTS_FOR_MAP) HeatmapModel.grid(room, hs, pts) else null
+    /** Rebuilds the coverage map and its fit from the current readings and walls. */
+    private fun SurveyUiState.remodel(): SurveyUiState {
+        val r = room
+        val hs = hotspotPos
+        if (r == null || hs == null || points.size < HeatmapModel.MIN_POINTS_FOR_MAP) return copy(grid = null, fit = null)
+        val m = WallModel.build(r, hs, points, walls)
+        return copy(grid = m.grid, fit = m.fit)
     }
 
     // ---------------------------------------------------------------- storage
@@ -189,9 +195,8 @@ class MapViewModel(
             stage = SurveyStage.MEASURE, widthText = formatMetres(sv.room.widthM), lengthText = formatMetres(sv.room.lengthM),
             room = sv.room, hotspotPos = sv.hotspotPos, hotspotSsid = sv.hotspotSsid, hotspotBssid = sv.hotspotBssid,
             points = sv.points, walls = sv.walls, savedSurveyId = id,
-            grid = if (sv.points.size >= HeatmapModel.MIN_POINTS_FOR_MAP) HeatmapModel.grid(sv.room, sv.hotspotPos, sv.points) else null,
             message = "Loaded ${sv.name}. Tap the plan to add more readings."
-        )
+        ).remodel()
         scans.setMyHotspot(sv.hotspotBssid)
     }
 
