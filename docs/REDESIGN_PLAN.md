@@ -48,6 +48,14 @@ Goal: answer *"why is my Wi-Fi bad here, and what do I change?"* Android only.
 - Ask the user to hold the phone the same way (body loss 3–5 dB).
 - **Done when:** path-correction maths unit-tested; real-phone check of AR placement (~0.5 m target) pending on device.
 
+**Status: done** (real-phone checks pending, see `DEVICE_CHECKS.md` 16-24). Defaults chosen:
+- Mode (AR / Steps / Taps) is app-wide, stored in SharedPreferences, not per survey (per survey would need a Room migration). Default AR when ARCore reports supported, else Steps. The "hold the phone the same way" tip shows once.
+- Positioning maths is in `:core` (`positioning/`): `PathCorrection` (integrate, shift, similarity, place by time), `StepWalk` (walk state machine), `ArAlignment`, `StillnessTracker`, `PeakStepDetector`. Heading is in the plan frame (0 = +x, y down); the sensor's zero is arbitrary and the similarity fit removes it.
+- Steps: step length starts at 0.7 m; each corrected segment rescales it for the next (clamped 0.3-1.2 m). Similarity when a segment has 3+ steps, shift below that. Step detector, else accelerometer peak detection. Heading from the game rotation vector (rotation vector if absent); a flat phone uses the top edge, an upright one the camera direction. Still = no step for 1 s and accelerometer variance under 0.15 for 1.5 s; one reading per stop. "Stop" drops readings after the last waypoint (nothing to correct them with).
+- AR: plain ARCore 1.58 plus a ~150-line GL camera preview (not SceneView: Filament and its scene graph are tens of MB and churn often, and only a pose is needed). Plane finding and light estimation off. Optional via `com.google.ar.core=optional` meta-data; `camera` and `camera.ar` features not required. Camera frames go only to the preview texture.
+- AR alignment: rigid map (rotation and translation, scale 1) from the pose at the hotspot and a second tapped plan point at least 1 m away; translation matches midpoints. Warns if the walked distance differs from the plan by more than 15%. AR (x, z) has the same handedness as the plan, so no mirroring. Reading taken when pose speed stays under 0.1 m/s for 1.5 s; height (AR y minus y at the hotspot) goes to `survey_points.z`; readings more than 0.5 m outside the plan are skipped, others clamped to the plan. Tracking lost: message with the reason, readings pause, "Switch to Steps" offered.
+- ARCore availability is checked once at start-up; a transient "checking" answer counts as unavailable until the app restarts.
+
 ### P3 — Plan editor and UX
 - Rectangles, polygons, obstacles, wall materials; photo backdrop with scale; undo; saved plans; guided survey flow ("stand here next").
 - Floor plans and photos are private: no backup, stripped from shared exports.

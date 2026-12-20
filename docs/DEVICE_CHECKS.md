@@ -19,3 +19,13 @@ Emulators cannot scan real Wi-Fi, so these can only be confirmed on hardware. Ti
 | 13 | P1: a reading taken from a scan (phone not joined to the hotspot) saves every AP seen; reopening the survey shows the AP chips and Best AP layer | pending |
 | 14 | P1: survey a real room with 1-2 walls, readings on both sides: fitted losses look plausible (about 3-12 dB), leave-one-out error is under about 6 dB; walls without readings on both sides show "prior" | pending |
 | 15 | P1: upgrade from the P0 build (Room v3) to this build (v5) keeps saved surveys and their readings | pending |
+| 16 | P2 AR: ARCore phone, AR is the default mode; Start AR asks for Camera with the reason shown; denying it shows the message, no crash | pending |
+| 17 | P2 AR alignment accuracy: align at the hotspot and a tape-measured second point, walk to 5+ tape-marked spots, readings land within about 0.5 m of the marks | pending |
+| 18 | P2 AR: standing still about 1.5 s takes a reading by itself; walking does not; the live dot follows you; the plan-distance warning appears if the second tapped point is wrong | pending |
+| 19 | P2 AR: cover the camera or go into the dark: "Tracking lost" shows the reason, readings pause, Switch to Steps works; a phone without ARCore shows the AR chip disabled, no crash | pending |
+| 20 | P2 AR: ARCore supported but not installed: Start AR sends you to Play to install and returns | pending |
+| 21 | P2 Steps: walk a 10 m straight line between two marked waypoints: corrected path ends on the second waypoint; learnt step length is plausible (0.5-0.9 m); raw path (dashed) visibly drifts | pending |
+| 22 | P2 Steps: path error at 3+ intermediate tape marks after a walk with a turn, target under about 1 m; compare with and without a waypoint in the middle | pending |
+| 23 | P2 Steps: stopping for about 1.5 s takes one reading automatically; it lands on the corrected path when the next waypoint is confirmed; no repeat while still | pending |
+| 24 | P2 Steps: Activity recognition requested on first I'm here (Android 10+), reason shown; denying keeps Taps working; a phone without a step detector falls back to accelerometer peaks | pending |
+
