@@ -31,6 +31,16 @@ Goal: answer *"why is my Wi-Fi bad here, and what do I change?"* Android only.
 - Every AP from one walk: per-AP and per-band (2.4/5/6 GHz) maps, best-AP map.
 - **Done when:** unit tests recover known wall losses from synthetic data; on a real survey the losses look plausible.
 
+**Status: done** (real-survey plausibility is a pending device check, see `DEVICE_CHECKS.md` 12-15). Defaults chosen:
+- Samples: 6 per connected-link reading. A scan reading is 1 sample (Android throttles scans), so it has no spread. Only stats are stored (median, count, stdDev), not raw samples.
+- Outliers: more than 2 x MAD from the median, with MAD floored at 1 dB (RSSI is integer-valued), keeping at least 3. Spread above 4 dB draws the point faded.
+- Wall priors (dB): drywall 3, wood/door 4, glass 2, brick 8, concrete 12, metal 20 (`Walls.kt`). Fit: exponent pulled toward 3.0, each loss toward its prior; exponent clamped 1.6-5 and losses 0-25 dB, then refit with clamped values fixed.
+- "Data on both sides" for a wall means at least one reading whose line to the AP crosses it and at least one that does not; otherwise it stays at its prior and is labelled "prior".
+- RMSE is the model's error at the readings (before residual interpolation). Leave-one-out refits without each reading and predicts it with model + residual interpolation (needs 3+ readings). "Weak fit" warning above 6 dB.
+- With no walls the map is identical to the old model.
+- Other APs: inverse-distance interpolation of their own readings only (needs 2+ points; the 8 most-seen are offered), no wall model, labelled indicative. Best AP: strongest per cell, colour per AP (brightness = strength), optional band filter.
+- Wall editing is minimal (add two taps + material, delete last). The full plan editor is P3.
+
 ### P2 — Positioning (AR main, steps fallback)
 - ARCore pose → position; auto reading when standing still; AR measures room and gives height.
 - Fallback: step detector + game rotation vector; tapped waypoints; step length rescaled per segment; error spread along segment (shift first, then stretch + rotate); raw vs corrected path shown.

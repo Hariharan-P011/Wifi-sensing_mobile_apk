@@ -15,3 +15,7 @@ Emulators cannot scan real Wi-Fi, so these can only be confirmed on hardware. Ti
 | 9 | Dynamic colour follows the wallpaper on Android 12+; light and dark both readable | pending |
 | 10 | Auto scan toggle in Settings starts and stops scanning; Drone watch opens from Settings and Back returns to Settings | pending |
 | 11 | Android backup is off: `adb shell bmgr backupnow com.example.wifisensemobile` (or a device transfer) does not copy the database | pending |
+| 12 | P1: connected-link reading takes 6 samples; the point shows a +- spread and a noisy spot (stdDev > 4 dB) is drawn faded | pending |
+| 13 | P1: a reading taken from a scan (phone not joined to the hotspot) saves every AP seen; reopening the survey shows the AP chips and Best AP layer | pending |
+| 14 | P1: survey a real room with 1-2 walls, readings on both sides: fitted losses look plausible (about 3-12 dB), leave-one-out error is under about 6 dB; walls without readings on both sides show "prior" | pending |
+| 15 | P1: upgrade from the P0 build (Room v3) to this build (v5) keeps saved surveys and their readings | pending |
