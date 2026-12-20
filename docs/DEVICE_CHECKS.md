@@ -1,0 +1,17 @@
+# Device checks (real phone only)
+
+Emulators cannot scan real Wi-Fi, so these can only be confirmed on hardware. Tick when done, with the phone model, Android version and date.
+
+| # | Check | Status |
+|-|-|-|
+| 1 | Scan results appear on Networks after granting permissions (a fresh scan returns real access points) | pending |
+| 2 | Connected RSSI via `NetworkCallback` + `WifiInfo` (API 31+): joined to a hotspot, a survey reading says "live link" and the BSSID is not `02:00:00:00:00:00` | pending |
+| 3 | Connected RSSI on API 26-30 (old `connectionInfo` path) still works | pending |
+| 4 | Permission flow on Android 12 (API 31/32): precise vs approximate location choice; approximate-only shows the "permission required" message, no crash | pending |
+| 5 | Permission flow on Android 13+ (API 33+): Location and Nearby devices both requested; scan works after granting; denying Nearby shows the message | pending |
+| 6 | Permission flow on Android 11 or older: only Location requested | pending |
+| 7 | Release build installs and runs: `assembleRelease` signed with a real key, R8 did not break Room (surveys save and reload) or Compose screens | pending |
+| 8 | Upgrade from the old v1.1 build keeps saved surveys (install v1.1, make a survey, install this build over it) | pending |
+| 9 | Dynamic colour follows the wallpaper on Android 12+; light and dark both readable | pending |
+| 10 | Auto scan toggle in Settings starts and stops scanning; Drone watch opens from Settings and Back returns to Settings | pending |
+| 11 | Android backup is off: `adb shell bmgr backupnow com.example.wifisensemobile` (or a device transfer) does not copy the database | pending |
