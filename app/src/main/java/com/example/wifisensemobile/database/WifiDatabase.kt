@@ -38,7 +38,11 @@ data class SurveyEntity(
     val hotspotSsid: String,
     val hotspotBssid: String,
     val createdAt: Long,
-    @ColumnInfo(defaultValue = "0") val floor: Int = 0
+    @ColumnInfo(defaultValue = "0") val floor: Int = 0,
+    /** Photo backdrop (v6): file name inside the app-private plans folder, metres per image pixel, and opacity. */
+    val backdropFile: String? = null,
+    val backdropMPerPx: Double? = null,
+    @ColumnInfo(defaultValue = "0.5") val backdropAlpha: Double = 0.5
 )
 
 @Entity(tableName = "survey_points")
@@ -71,6 +75,16 @@ data class SurveyWallEntity(
     val x2: Double,
     val y2: Double,
     val material: String
+)
+
+/** A room, obstacle or door of the survey's plan (v6). [kind] is ROOM, OBSTACLE or OPENING; [points] is "x,y;x,y". Free walls stay in survey_walls. */
+@Entity(tableName = "plan_shapes")
+data class PlanShapeEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val surveyId: Long,
+    val kind: String,
+    val material: String,
+    val points: String
 )
 
 /** Every AP heard at one survey point (saved for scan-based readings). */
@@ -130,6 +144,20 @@ interface SurveyDao {
     @Query("DELETE FROM survey_walls WHERE surveyId = :id")
     suspend fun deleteWalls(id: Long)
 
+    @Insert suspend fun insertShapes(shapes: List<PlanShapeEntity>)
+
+    @Query("SELECT * FROM plan_shapes WHERE surveyId = :id ORDER BY id")
+    suspend fun shapes(id: Long): List<PlanShapeEntity>
+
+    @Query("DELETE FROM plan_shapes WHERE surveyId = :id")
+    suspend fun deleteShapes(id: Long)
+
+    @Query("UPDATE surveys SET backdropFile = :file, backdropMPerPx = :mPerPx, backdropAlpha = :alpha WHERE id = :id")
+    suspend fun setBackdrop(id: Long, file: String?, mPerPx: Double?, alpha: Double)
+
+    @Query("UPDATE surveys SET widthM = :w, lengthM = :l WHERE id = :id")
+    suspend fun setSize(id: Long, w: Double, l: Double)
+
     @Query("DELETE FROM survey_points WHERE surveyId = :id")
     suspend fun deletePoints(id: Long)
 
@@ -140,8 +168,8 @@ interface SurveyDao {
 data class PointCount(val surveyId: Long, val count: Int)
 
 @Database(
-    entities = [WifiScanEntity::class, SurveyEntity::class, SurveyPointEntity::class, SurveyWallEntity::class, PointReadingEntity::class],
-    version = 5,
+    entities = [WifiScanEntity::class, SurveyEntity::class, SurveyPointEntity::class, SurveyWallEntity::class, PointReadingEntity::class, PlanShapeEntity::class],
+    version = 6,
     exportSchema = true
 )
 abstract class WifiDatabase : RoomDatabase() {
@@ -180,6 +208,23 @@ abstract class WifiDatabase : RoomDatabase() {
             }
         }
 
+        /** Plan shapes and backdrop columns; every old survey becomes one rectangle room (its walls stay in survey_walls). */
+        val MIGRATION_5_6 = object : Migration(5, 6) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `plan_shapes` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
+                        "`surveyId` INTEGER NOT NULL, `kind` TEXT NOT NULL, `material` TEXT NOT NULL, `points` TEXT NOT NULL)"
+                )
+                db.execSQL("ALTER TABLE surveys ADD COLUMN backdropFile TEXT")
+                db.execSQL("ALTER TABLE surveys ADD COLUMN backdropMPerPx REAL")
+                db.execSQL("ALTER TABLE surveys ADD COLUMN backdropAlpha REAL NOT NULL DEFAULT 0.5")
+                db.execSQL(
+                    "INSERT INTO plan_shapes (surveyId, kind, material, points) SELECT id, 'ROOM', 'DRYWALL', " +
+                        "'0.0,0.0;' || widthM || ',0.0;' || widthM || ',' || lengthM || ';0.0,' || lengthM FROM surveys"
+                )
+            }
+        }
+
         @Volatile private var instance: WifiDatabase? = null
 
         fun getInstance(context: Context): WifiDatabase =
@@ -188,7 +233,7 @@ abstract class WifiDatabase : RoomDatabase() {
                     context.applicationContext,
                     WifiDatabase::class.java,
                     "wifisense_mobile.db"
-                ).addMigrations(MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5).build().also { instance = it }
+                ).addMigrations(MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6).build().also { instance = it }
             }
     }
 }

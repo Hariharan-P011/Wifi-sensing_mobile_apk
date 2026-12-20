@@ -15,6 +15,7 @@ import com.example.wifisensemobile.heatmap.Point2
 import com.example.wifisensemobile.heatmap.Room
 import com.example.wifisensemobile.heatmap.SurveyPoint
 import com.example.wifisensemobile.heatmap.Wall
+import com.example.wifisensemobile.plan.Plan
 import com.example.wifisensemobile.heatmap.WallFit
 import com.example.wifisensemobile.heatmap.WallModel
 import com.example.wifisensemobile.heatmap.WallMaterial
@@ -96,7 +97,8 @@ data class SurveyUiState(
     val layer: String = LAYER_HOTSPOT,
     val bandFilter: String? = null,
     val fieldError: String? = null,
-    val walls: List<Wall> = emptyList(),
+    /** The floor plan: rooms, free walls, obstacles, openings. [room] is its bounding area. */
+    val plan: Plan = Plan(),
     /** Add-wall mode: two taps on the plan, then a material. */
     val wallMode: Boolean = false,
     val wallStart: Point2? = null,
@@ -107,7 +109,10 @@ data class SurveyUiState(
     val showTip: Boolean = false,
     val stepsUi: StepsUiState = StepsUiState(),
     val arUi: ArUiState = ArUiState()
-)
+) {
+    /** Every wall the signal model sees: room edges, free walls and obstacle edges, openings cut out. */
+    val walls: List<Wall> get() = plan.derivedWalls()
+}
 
 /** The Map tab: room survey wizard, measuring, and saved surveys. */
 class MapViewModel(
@@ -143,7 +148,7 @@ class MapViewModel(
             _survey.update { it.copy(fieldError = "Enter both sizes in metres, between 1 and 200.") }
             return
         }
-        _survey.update { it.copy(room = Room(w, l), stage = SurveyStage.HOTSPOT, fieldError = null, message = "") }
+        _survey.update { it.copy(room = Room(w, l), plan = Plan.rectangle(w, l), stage = SurveyStage.HOTSPOT, fieldError = null, message = "") }
     }
 
     // ---------------------------------------------------------------- hotspot
@@ -192,15 +197,15 @@ class MapViewModel(
         val s = _survey.value
         val a = s.wallStart ?: return
         val b = s.wallEnd ?: return
-        val walls = s.walls + Wall(a.x, a.y, b.x, b.y, material)
-        _survey.update { it.copy(walls = walls, wallStart = null, wallEnd = null, message = "Wall added. Tap to add another, or press Done.").remodel() }
+        val plan = s.plan.copy(walls = s.plan.walls + Wall(a.x, a.y, b.x, b.y, material))
+        _survey.update { it.copy(plan = plan, wallStart = null, wallEnd = null, message = "Wall added. Tap to add another, or press Done.").remodel() }
         viewModelScope.launch { persist() }
     }
 
     fun cancelWall() = _survey.update { it.copy(wallStart = null, wallEnd = null, message = "") }
 
     fun deleteLastWall() {
-        _survey.update { it.copy(walls = it.walls.dropLast(1), message = "Removed the last wall.").remodel() }
+        _survey.update { it.copy(plan = it.plan.copy(walls = it.plan.walls.dropLast(1)), message = "Removed the last wall.").remodel() }
         viewModelScope.launch { persist() }
     }
 
@@ -431,7 +436,7 @@ class MapViewModel(
         val s = _survey.value
         val room = s.room ?: return
         val hs = s.hotspotPos ?: return
-        val id = surveys.save(s.savedSurveyId, room, hs, s.hotspotSsid, s.hotspotBssid, s.points, s.walls)
+        val id = surveys.save(s.savedSurveyId, s.plan, hs, s.hotspotSsid, s.hotspotBssid, s.points)
         if (s.savedSurveyId == null) _survey.update { it.copy(savedSurveyId = id) }
     }
 
@@ -440,8 +445,8 @@ class MapViewModel(
         stopWalk(); stopAr()
         _survey.value = freshSurvey().copy(
             stage = SurveyStage.MEASURE, widthText = formatMetres(sv.room.widthM), lengthText = formatMetres(sv.room.lengthM),
-            room = sv.room, hotspotPos = sv.hotspotPos, hotspotSsid = sv.hotspotSsid, hotspotBssid = sv.hotspotBssid,
-            points = sv.points, walls = sv.walls, savedSurveyId = id,
+            room = sv.room, plan = sv.plan, hotspotPos = sv.hotspotPos, hotspotSsid = sv.hotspotSsid, hotspotBssid = sv.hotspotBssid,
+            points = sv.points, savedSurveyId = id,
             message = "Loaded ${sv.name}. Tap the plan to add more readings."
         ).remodel()
         scans.setMyHotspot(sv.hotspotBssid)

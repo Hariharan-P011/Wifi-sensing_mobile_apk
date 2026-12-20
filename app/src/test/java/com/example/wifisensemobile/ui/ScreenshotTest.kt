@@ -27,6 +27,7 @@ import com.example.wifisensemobile.heatmap.FittedWall
 import com.example.wifisensemobile.heatmap.SurveyPoint
 import com.example.wifisensemobile.heatmap.WallFit
 import com.example.wifisensemobile.heatmap.Wall
+import com.example.wifisensemobile.plan.Plan
 import com.example.wifisensemobile.heatmap.WallMaterial
 import com.example.wifisensemobile.model.Band
 import com.example.wifisensemobile.model.WifiNetwork
@@ -147,7 +148,7 @@ class ScreenshotTest {
                     ApReading("aa:bb:cc:00:00:01", "HomeNet", "2.4 GHz", -40)))
         }
         val walls = listOf(Wall(2.0, 0.0, 2.0, 2.6, WallMaterial.DRYWALL), Wall(4.2, 1.2, 4.2, 4.0, WallMaterial.BRICK))
-        val id = runBlocking { surveys.save(null, RoomSize(6.0, 4.0), hotspot, "HomeNet", "aa:bb:cc:00:00:01", points, walls) }
+        val id = runBlocking { surveys.save(null, Plan.rectangle(6.0, 4.0).copy(walls = walls), hotspot, "HomeNet", "aa:bb:cc:00:00:01", points) }
         runBlocking { db.surveyDao().rename(id, "Living room") } // default name has the clock time in it
         return MapViewModel(scans, surveys).also { vm ->
             vm.loadSurvey(id)

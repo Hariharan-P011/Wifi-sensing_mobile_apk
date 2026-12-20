@@ -203,7 +203,7 @@ private fun WallControls(vm: MapViewModel, s: SurveyUiState) {
     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         if (s.wallMode) Button(onClick = vm::toggleWallMode) { Text("Done with walls") }
         else OutlinedButton(onClick = vm::toggleWallMode) { Text("Add wall") }
-        OutlinedButton(onClick = vm::deleteLastWall, enabled = s.walls.isNotEmpty()) { Text("Delete last wall") }
+        OutlinedButton(onClick = vm::deleteLastWall, enabled = s.plan.walls.isNotEmpty()) { Text("Delete last wall") }
     }
     if (s.wallMode && s.wallEnd != null) {
         Hint("Material of this wall:")
@@ -303,11 +303,7 @@ internal fun readingsHint(mode: PositionMode, need: Int): String = when (mode) {
 /** Label drawn on each wall: material and fitted loss, or the prior when no readings were on both sides. */
 private fun wallLabels(s: SurveyUiState): List<String> = s.walls.mapIndexed { i, w ->
     val f = s.fit?.walls?.getOrNull(i)
-    when {
-        f == null -> w.material.label
-        f.hasData -> "${f.loss.roundToInt()} dB"
-        else -> "${f.loss.roundToInt()} dB prior"
-    }
+    if (f != null && f.hasData) "${f.loss.roundToInt()} dB" else ""      // only walls with readings on both sides are labelled
 }
 
 @Composable

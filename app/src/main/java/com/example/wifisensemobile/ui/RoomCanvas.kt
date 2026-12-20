@@ -109,8 +109,10 @@ fun RoomCanvas(
         val wallColor = Color(0xFFFF8A3D)
         walls.forEachIndexed { i, w ->
             drawLine(wallColor, px(w.a), px(w.b), 7f)
+            val text = wallLabels.getOrNull(i) ?: ""
+            if (text.isEmpty()) return@forEachIndexed
             val mid = Offset((px(w.a).x + px(w.b).x) / 2f, (px(w.a).y + px(w.b).y) / 2f)
-            val layout = measurer.measure(wallLabels.getOrNull(i) ?: w.material.label, label)
+            val layout = measurer.measure(text, label)
             val at = Offset(mid.x + 6f, mid.y + 4f)
             drawRect(Color(0xCC000000), at, Size(layout.size.width.toFloat(), layout.size.height.toFloat()))
             drawText(layout, color = wallColor, topLeft = at)
