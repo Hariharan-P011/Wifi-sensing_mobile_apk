@@ -14,8 +14,30 @@ android {
         applicationId = "com.example.wifisensemobile"
         minSdk = 26
         targetSdk = 36
-        versionCode = 2
-        versionName = "1.1"
+        versionCode = 3
+        versionName = "2.0.0-alpha01"
+    }
+
+    // Release signing: only when all four values are given (gradle properties or environment). No key in the repo.
+    val signingValues = listOf("RELEASE_STORE_FILE", "RELEASE_STORE_PASSWORD", "RELEASE_KEY_ALIAS", "RELEASE_KEY_PASSWORD")
+        .associateWith { providers.gradleProperty(it).orElse(providers.environmentVariable(it)).orNull }
+    val canSign = signingValues.values.all { !it.isNullOrBlank() }
+    if (canSign) {
+        signingConfigs.create("release") {
+            storeFile = file(signingValues.getValue("RELEASE_STORE_FILE")!!)
+            storePassword = signingValues.getValue("RELEASE_STORE_PASSWORD")
+            keyAlias = signingValues.getValue("RELEASE_KEY_ALIAS")
+            keyPassword = signingValues.getValue("RELEASE_KEY_PASSWORD")
+        }
+    }
+
+    buildTypes {
+        release {
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+            if (canSign) signingConfig = signingConfigs.getByName("release")
+        }
     }
 
     buildFeatures {
