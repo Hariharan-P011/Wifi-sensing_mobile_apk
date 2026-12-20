@@ -26,7 +26,7 @@ class MainActivity : ComponentActivity() {
         setContent {
             WifiSenseTheme { WifiSenseApp(factory, onScan = ::requestScan) }
         }
-        if (!scans.hasPermission()) permissionLauncher.launch(WifiScanner.requiredPermissions())
+        if (!scans.hasPermission()) permissionLauncher.launch(WifiScanner.permissionsToRequest())
     }
 
     override fun onDestroy() {
@@ -35,6 +35,6 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun requestScan() {
-        if (scans.hasPermission()) scans.scanNow() else permissionLauncher.launch(WifiScanner.requiredPermissions())
+        if (scans.hasPermission()) scans.scanNow() else permissionLauncher.launch(WifiScanner.permissionsToRequest())
     }
 }

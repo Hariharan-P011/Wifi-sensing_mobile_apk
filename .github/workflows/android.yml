@@ -8,7 +8,14 @@ jobs:
       - uses: actions/setup-java@v4
         with: { distribution: temurin, java-version: 17 }
       - uses: android-actions/setup-android@v3
+      - uses: gradle/actions/setup-gradle@v4
       - run: chmod +x gradlew
-      - run: ./gradlew testDebugUnitTest assembleDebug --no-daemon
+      - name: Lint, unit tests (app + core), debug and release builds
+        run: ./gradlew lintDebug testDebugUnitTest :core:test assembleDebug assembleRelease --no-daemon
+      # Screenshot goldens (app/screenshots) are recorded on Windows and can differ by a few pixels on Linux,
+      # so verifyRoborazziDebug is run locally, not here. See docs/DEVELOPING.md.
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: reports, path: "**/build/reports/**" }
       - uses: actions/upload-artifact@v4
         with: { name: app-debug, path: app/build/outputs/apk/debug/app-debug.apk }

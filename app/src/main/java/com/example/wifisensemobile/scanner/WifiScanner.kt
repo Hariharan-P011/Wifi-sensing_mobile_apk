@@ -157,6 +157,9 @@ class WifiScanner(context: Context) {
                 arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.NEARBY_WIFI_DEVICES)
             else arrayOf(Manifest.permission.ACCESS_FINE_LOCATION)
 
+        /** What to ask for: [requiredPermissions] plus COARSE, which Android 12+ wants requested together with FINE. */
+        fun permissionsToRequest(): Array<String> = requiredPermissions() + Manifest.permission.ACCESS_COARSE_LOCATION
+
         fun hasPermissions(context: Context): Boolean = requiredPermissions().all {
             ContextCompat.checkSelfPermission(context, it) == PackageManager.PERMISSION_GRANTED
         }
