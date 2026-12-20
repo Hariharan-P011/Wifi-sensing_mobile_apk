@@ -81,6 +81,8 @@ dependencies {
     implementation("androidx.lifecycle:lifecycle-runtime-compose:2.9.4")
     implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.9.4")
     implementation("androidx.navigation:navigation-compose:2.9.5")
+    // AR positioning (optional at runtime: the app works without ARCore). Plain ARCore + a small GL camera view: far lighter than a scene-graph library.
+    implementation("com.google.ar:core:1.58.0")
 
     implementation("androidx.room:room-runtime:2.8.3")
     implementation("androidx.room:room-ktx:2.8.3")

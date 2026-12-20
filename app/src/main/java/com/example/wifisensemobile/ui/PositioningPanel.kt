@@ -18,7 +18,15 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
+import com.example.wifisensemobile.positioning.ArTracking
 import com.example.wifisensemobile.positioning.PositionMode
+import com.example.wifisensemobile.viewmodel.ArStage
+import com.example.wifisensemobile.viewmodel.ArUiState
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import com.example.wifisensemobile.viewmodel.MapViewModel
 import com.example.wifisensemobile.viewmodel.StepsUiState
 import com.example.wifisensemobile.viewmodel.SurveyUiState
@@ -45,7 +53,59 @@ internal fun PositioningPanel(vm: MapViewModel, s: SurveyUiState) {
 /** The controls of the chosen mode, shown right under the plan. */
 @Composable
 internal fun ModeControls(vm: MapViewModel, s: SurveyUiState) {
-    if (s.mode == PositionMode.STEPS) StepsControls(vm, s.stepsUi, s.measuring)
+    when (s.mode) {
+        PositionMode.STEPS -> StepsControls(vm, s.stepsUi, s.measuring)
+        PositionMode.AR -> ArControls(vm, s.arUi, s.measuring)
+        PositionMode.TAPS -> {}
+    }
+}
+
+/** Asks for CAMERA when AR starts, then shows the camera preview and the alignment steps. */
+@Composable
+private fun ArControls(vm: MapViewModel, ar: ArUiState, measuring: Boolean) {
+    val ctx = LocalContext.current
+    val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
+        if (ok) vm.startAr() else vm.say("AR needs the Camera permission to track your position (pictures are never saved). Allow it in Android settings, or use Steps.")
+    }
+    val granted = ContextCompat.checkSelfPermission(ctx, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
+    ArPanelContent(ar, measuring,
+        onStart = { if (granted) vm.startAr() else launcher.launch(Manifest.permission.CAMERA) },
+        onHotspot = vm::arAtHotspot, onHere = vm::arHere, onStop = vm::stopAr, onSwitch = vm::arSwitchToSteps
+    ) {
+        ArCameraView(vm::onArFrame, vm::arError, Modifier.fillMaxWidth().height(140.dp).clip(RoundedCornerShape(12.dp)))
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun ArPanelContent(
+    ar: ArUiState, measuring: Boolean,
+    onStart: () -> Unit, onHotspot: () -> Unit, onHere: () -> Unit, onStop: () -> Unit, onSwitch: () -> Unit,
+    camera: @Composable () -> Unit
+) {
+    if (ar.stage != ArStage.IDLE) camera()
+    Hint(
+        when (ar.stage) {
+            ArStage.IDLE -> "AR aligns itself to the room: you stand at the hotspot, then walk to a second known spot. Readings are taken automatically when you stand still."
+            ArStage.AT_HOTSPOT -> "Step 1 of 2: stand at the hotspot (the orange dot) and press I'm at the hotspot."
+            ArStage.SECOND -> "Step 2 of 2: walk at least 1 m to a known spot, tap it on the plan, press I'm here."
+            ArStage.TRACKING -> "Aligned. Stand still for about 1.5 s to take a reading." +
+                (ar.heightM?.let { " Height ${"%+.1f".format(it)} m." } ?: "")
+        }
+    )
+    ar.warning?.let { Text(it, color = Amber, style = MaterialTheme.typography.bodySmall) }
+    ar.tracking.problem?.let { if (ar.stage != ArStage.IDLE) Text(it, color = Danger, style = MaterialTheme.typography.bodySmall) }
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        when (ar.stage) {
+            ArStage.IDLE -> Button(onClick = onStart) { Text("Start AR") }
+            ArStage.AT_HOTSPOT -> Button(onClick = onHotspot, enabled = ar.tracking == ArTracking.TRACKING) { Text("I'm at the hotspot") }
+            ArStage.SECOND -> Button(onClick = onHere, enabled = ar.pending != null && ar.tracking == ArTracking.TRACKING) { Text("I'm here") }
+            ArStage.TRACKING -> {}
+        }
+        if (ar.stage != ArStage.IDLE) OutlinedButton(onClick = onStop) { Text("Stop AR") }
+        if (ar.stage != ArStage.IDLE && ar.tracking != ArTracking.TRACKING) OutlinedButton(onClick = onSwitch) { Text("Switch to Steps") }
+    }
+    if (ar.stage == ArStage.IDLE) Hint("AR uses the Camera permission (asked once). The camera view is only used to track movement; pictures are never saved.")
 }
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -90,5 +150,6 @@ internal fun StepsPanelContent(st: StepsUiState, measuring: Boolean, onHere: () 
 
 internal fun overlayOf(s: SurveyUiState) = PlanOverlay(
     rawPath = s.stepsUi.rawPath, correctedPath = s.stepsUi.correctedPath, livePath = s.stepsUi.livePath,
-    liveDot = if (s.stepsUi.walking) s.stepsUi.livePath.lastOrNull() else null, pending = s.stepsUi.pending
+    liveDot = if (s.mode == PositionMode.AR) s.arUi.live else if (s.stepsUi.walking) s.stepsUi.livePath.lastOrNull() else null,
+    pending = if (s.mode == PositionMode.AR) s.arUi.pending else s.stepsUi.pending
 )

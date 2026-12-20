@@ -1,5 +1,8 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <uses-feature android:name="android.hardware.wifi" android:required="true" />
+    <!-- AR is optional: the app installs and runs without a camera or ARCore (Steps and Taps modes). -->
+    <uses-feature android:name="android.hardware.camera" android:required="false" />
+    <uses-feature android:name="android.hardware.camera.ar" android:required="false" />
 
     <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
     <uses-permission android:name="android.permission.CHANGE_WIFI_STATE" />
@@ -10,6 +13,8 @@
     <uses-permission android:name="android.permission.NEARBY_WIFI_DEVICES" />
     <!-- Steps mode: counts steps (runtime permission on API 29+, asked when the walk starts). -->
     <uses-permission android:name="android.permission.ACTIVITY_RECOGNITION" />
+    <!-- AR mode: camera for tracking, asked when AR starts. Frames are never stored. -->
+    <uses-permission android:name="android.permission.CAMERA" />
 
     <application
         android:name=".WifiSenseApplication"
@@ -19,6 +24,7 @@
         android:label="Wi-Fi Sense"
         android:supportsRtl="true"
         android:theme="@android:style/Theme.Material.NoActionBar">
+        <meta-data android:name="com.google.ar.core" android:value="optional" />
         <activity
             android:name=".MainActivity"
             android:exported="true">

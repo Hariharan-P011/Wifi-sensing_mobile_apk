@@ -20,6 +20,10 @@ import com.example.wifisensemobile.heatmap.WallModel
 import com.example.wifisensemobile.heatmap.WallMaterial
 import com.example.wifisensemobile.model.WifiNetwork
 import android.os.SystemClock
+import com.example.wifisensemobile.positioning.ArAlignment
+import com.example.wifisensemobile.positioning.ArFrame
+import com.example.wifisensemobile.positioning.ArTracking
+import com.example.wifisensemobile.positioning.StillnessTracker
 import com.example.wifisensemobile.positioning.MemoryPositioningPrefs
 import com.example.wifisensemobile.positioning.MotionEvent
 import com.example.wifisensemobile.positioning.MotionSensors
@@ -41,6 +45,21 @@ const val LAYER_HOTSPOT = "hotspot"
 const val LAYER_BEST = "best"
 
 enum class SurveyStage { ROOM, HOTSPOT, MEASURE }
+
+enum class ArStage { IDLE, AT_HOTSPOT, SECOND, TRACKING }
+
+/** AR mode, as drawn: alignment progress, live position and tracking health. */
+data class ArUiState(
+    val stage: ArStage = ArStage.IDLE,
+    /** Second alignment point tapped on the plan, not yet confirmed. */
+    val pending: Point2? = null,
+    val live: Point2? = null,
+    val tracking: ArTracking = ArTracking.TRACKING,
+    /** Set when the AR walk and the plan disagree by more than 15%. */
+    val warning: String? = null,
+    /** Height above the hotspot pose, metres. */
+    val heightM: Double? = null
+)
 
 /** Steps mode, as drawn: the paths and counters of the current walk. */
 data class StepsUiState(
@@ -86,7 +105,8 @@ data class SurveyUiState(
     val arAvailable: Boolean = false,
     /** The "hold the phone the same way" tip, shown until dismissed once. */
     val showTip: Boolean = false,
-    val stepsUi: StepsUiState = StepsUiState()
+    val stepsUi: StepsUiState = StepsUiState(),
+    val arUi: ArUiState = ArUiState()
 )
 
 /** The Map tab: room survey wizard, measuring, and saved surveys. */
@@ -142,7 +162,7 @@ class MapViewModel(
             message = "Stand somewhere in the room and tap that spot on the plan.") }
     }
 
-    fun backTo(stage: SurveyStage) { stopWalk(); _survey.update { it.copy(stage = stage, message = "") } }
+    fun backTo(stage: SurveyStage) { stopWalk(); stopAr(); _survey.update { it.copy(stage = stage, message = "") } }
 
     // ---------------------------------------------------------------- walls
 
@@ -150,7 +170,11 @@ class MapViewModel(
     fun tapPlan(pos: Point2) {
         val s = _survey.value
         if (!s.wallMode) {
-            if (s.mode == PositionMode.STEPS) _survey.update { it.copy(stepsUi = it.stepsUi.copy(pending = pos)) } else measureAt(pos)
+            when (s.mode) {
+                PositionMode.STEPS -> _survey.update { it.copy(stepsUi = it.stepsUi.copy(pending = pos)) }
+                PositionMode.AR -> if (s.arUi.stage == ArStage.SECOND) _survey.update { it.copy(arUi = it.arUi.copy(pending = pos)) }
+                PositionMode.TAPS -> measureAt(pos)
+            }
             return
         }
         _survey.update {
@@ -183,7 +207,7 @@ class MapViewModel(
     // ---------------------------------------------------------------- measuring
 
     /** Reads the hotspot's signal at [pos] (see [ScanRepository.readHotspotRssi]) and saves the survey. */
-    fun measureAt(pos: Point2) {
+    fun measureAt(pos: Point2, z: Double? = null) {
         val s = _survey.value
         if (s.measuring || s.room == null || s.hotspotBssid.isBlank()) return
         if (!scans.hasPermission()) { _survey.update { it.copy(message = "Grant location permission first (tap Scan on the Networks tab).") }; return }
@@ -195,7 +219,7 @@ class MapViewModel(
                     message = "Could not see ${s.hotspotSsid.ifBlank { "the hotspot" }} from here. Is it on, and is Location enabled?") }
                 return@launch
             }
-            val p = rssi.point.copy(x = pos.x, y = pos.y)
+            val p = rssi.point.copy(x = pos.x, y = pos.y, z = z)
             val spread = p.stdDev?.let { " ±${"%.1f".format(it)}" }.orEmpty()
             _survey.update {
                 val pts = it.points + p
@@ -278,6 +302,85 @@ class MapViewModel(
         }
     }
 
+    // ---------------------------------------------------------------- AR mode
+
+    private var arLatest: ArFrame? = null
+    private var arPrev: ArFrame? = null
+    private var arStart: Point2? = null
+    private var arY0 = 0.0
+    private var arAlign: ArAlignment? = null
+    private val arStill = StillnessTracker()
+
+    /** Camera permission is already granted: show the preview and begin the alignment. */
+    fun startAr() {
+        if (!arAvailable) return
+        arLatest = null; arPrev = null; arAlign = null; arStill.reset()
+        _survey.update { it.copy(arUi = ArUiState(ArStage.AT_HOTSPOT),
+            message = "Stand at the hotspot, holding the phone as you will for the survey, then tap I'm at the hotspot.") }
+    }
+
+    fun stopAr() {
+        if (_survey.value.arUi.stage == ArStage.IDLE) return
+        arAlign = null; arLatest = null; arPrev = null
+        _survey.update { it.copy(arUi = ArUiState(), message = "AR stopped.") }
+    }
+
+    fun arError(text: String) { arAlign = null; _survey.update { it.copy(arUi = ArUiState(), message = text) } }
+
+    fun arSwitchToSteps() { stopAr(); setMode(PositionMode.STEPS) }
+
+    fun arAtHotspot() {
+        val f = arLatest
+        if (f == null || f.tracking != ArTracking.TRACKING) { say("Wait until AR is tracking (move the phone slowly), then try again."); return }
+        arStart = Point2(f.x, f.z); arY0 = f.y
+        _survey.update { it.copy(arUi = it.arUi.copy(stage = ArStage.SECOND, pending = null),
+            message = "Walk at least 1 m to another known spot (a corner works), tap it on the plan, then press I'm here.") }
+    }
+
+    fun arHere() {
+        val s = _survey.value
+        val f = arLatest
+        val a = arStart
+        val hs = s.hotspotPos
+        val planB = s.arUi.pending
+        if (f == null || f.tracking != ArTracking.TRACKING || a == null || hs == null) { say("Wait until AR is tracking, then try again."); return }
+        if (planB == null) { say("Tap your spot on the plan first."); return }
+        val now = Point2(f.x, f.z)
+        val al = ArAlignment.fromPairs(a, now, hs, planB)
+        if (al == null) { say("The two spots must be at least 1 m apart, both on the plan and in real life."); return }
+        arAlign = al; arStill.reset()
+        val planD = hs.distanceTo(planB)
+        val warn = if (al.needsWarning) "You walked ${"%.1f".format(a.distanceTo(now))} m but the plan says ${"%.1f".format(planD)} m. " +
+            "Check the room size and the spot you tapped; readings may be off." else null
+        _survey.update { it.copy(arUi = ArUiState(ArStage.TRACKING, live = planB, warning = warn),
+            message = "Aligned. Walk the room; stop for a moment wherever you want a reading.") }
+    }
+
+    /** One pose from the AR session (main thread, about 10 per second). */
+    fun onArFrame(f: ArFrame) {
+        arLatest = f
+        val s = _survey.value
+        val al = arAlign
+        if (s.arUi.stage != ArStage.TRACKING || al == null) {
+            if (s.arUi.stage != ArStage.IDLE && s.arUi.tracking != f.tracking) _survey.update { it.copy(arUi = it.arUi.copy(tracking = f.tracking)) }
+            return
+        }
+        val live = al.apply(Point2(f.x, f.z))
+        val prev = arPrev
+        arPrev = f
+        _survey.update { it.copy(arUi = it.arUi.copy(live = live, tracking = f.tracking, heightM = f.y - arY0)) }
+        if (f.tracking != ArTracking.TRACKING || prev == null || f.timeMs <= prev.timeMs) { arStill.reset(); return }
+        val speed = Math.sqrt((f.x - prev.x) * (f.x - prev.x) + (f.y - prev.y) * (f.y - prev.y) + (f.z - prev.z) * (f.z - prev.z)) /
+            ((f.timeMs - prev.timeMs) / 1000.0)
+        if (arStill.onSpeed(f.timeMs, speed) && !s.measuring && !s.wallMode) {
+            val room = s.room ?: return
+            if (live.x !in -0.5..room.widthM + 0.5 || live.y !in -0.5..room.lengthM + 0.5) {
+                say("You are outside the plan here, so no reading was taken. Check the alignment."); return
+            }
+            measureAt(Point2(live.x.coerceIn(0.0, room.widthM), live.y.coerceIn(0.0, room.lengthM)), f.y - arY0)
+        }
+    }
+
     override fun onCleared() { sensors.stop() }
 
     fun deleteLast() {
@@ -296,12 +399,13 @@ class MapViewModel(
 
     fun setShowValues(v: Boolean) = _survey.update { it.copy(showValues = v) }
 
-    fun newSurvey() { stopWalk(); _survey.value = freshSurvey() }
+    fun newSurvey() { stopWalk(); arAlign = null; _survey.value = freshSurvey() }
 
     fun setMode(mode: PositionMode) {
         if (mode == PositionMode.AR && !arAvailable) return
         prefs.mode = mode
         if (mode != PositionMode.STEPS) stopWalk()
+        if (mode != PositionMode.AR) stopAr()
         _survey.update { it.copy(mode = mode, message = "") }
     }
 
@@ -333,7 +437,7 @@ class MapViewModel(
 
     fun loadSurvey(id: Long) = viewModelScope.launch {
         val sv = surveys.load(id) ?: return@launch
-        stopWalk()
+        stopWalk(); stopAr()
         _survey.value = freshSurvey().copy(
             stage = SurveyStage.MEASURE, widthText = formatMetres(sv.room.widthM), lengthText = formatMetres(sv.room.lengthM),
             room = sv.room, hotspotPos = sv.hotspotPos, hotspotSsid = sv.hotspotSsid, hotspotBssid = sv.hotspotBssid,

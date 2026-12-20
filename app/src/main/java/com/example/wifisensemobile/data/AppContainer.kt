@@ -3,6 +3,7 @@ package com.example.wifisensemobile.data
 import android.content.Context
 import com.example.wifisensemobile.database.WifiDatabase
 import com.example.wifisensemobile.positioning.AndroidMotionSensors
+import com.example.wifisensemobile.positioning.ArSupport
 import com.example.wifisensemobile.positioning.MotionSensors
 import com.example.wifisensemobile.positioning.PositioningPrefs
 import com.example.wifisensemobile.positioning.SharedPositioningPrefs
@@ -22,5 +23,5 @@ class AppContainer(context: Context) {
     val surveyRepository by lazy { SurveyRepository(db) }
     val positioningPrefs: PositioningPrefs by lazy { SharedPositioningPrefs(appContext) }
     val motionSensors: MotionSensors by lazy { AndroidMotionSensors(appContext) }
-    val arAvailable = false
+    val arAvailable by lazy { ArSupport.isSupported(appContext) }
 }

@@ -59,7 +59,7 @@ class SurveyRepository(private val db: WifiDatabase) {
         for (it in points) {
             val pointId = dao.insertPoint(SurveyPointEntity(
                 surveyId = surveyId, x = it.x, y = it.y, rssi = it.rssi, recordedAt = System.currentTimeMillis(),
-                bssid = it.bssid, band = it.band, source = it.source, sampleCount = it.sampleCount, stdDev = it.stdDev
+                bssid = it.bssid, band = it.band, source = it.source, sampleCount = it.sampleCount, stdDev = it.stdDev, z = it.z
             ))
             if (it.aps.isNotEmpty()) dao.insertReadings(it.aps.map { a -> PointReadingEntity(pointId = pointId, bssid = a.bssid, ssid = a.ssid, band = a.band, rssi = a.rssi) })
         }
@@ -75,7 +75,7 @@ class SurveyRepository(private val db: WifiDatabase) {
             sv.name, Room(sv.widthM, sv.lengthM), Point2(sv.hotspotX, sv.hotspotY), sv.hotspotSsid, sv.hotspotBssid,
             dao.points(id).map {
                 SurveyPoint(it.x, it.y, it.rssi, it.stdDev, it.sampleCount, it.source, it.bssid, it.band,
-                    readings[it.id].orEmpty().map { r -> ApReading(r.bssid, r.ssid, r.band, r.rssi) })
+                    readings[it.id].orEmpty().map { r -> ApReading(r.bssid, r.ssid, r.band, r.rssi) }, it.z)
             },
             dao.walls(id).map { Wall(it.x1, it.y1, it.x2, it.y2, WallMaterial.parse(it.material)) }
         )
