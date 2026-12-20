@@ -24,6 +24,7 @@ import com.example.wifisensemobile.heatmap.ReadingStatistics
 import com.example.wifisensemobile.heatmap.Room
 import com.example.wifisensemobile.heatmap.SurveyPoint
 import com.example.wifisensemobile.heatmap.Wall
+import com.example.wifisensemobile.plan.Plan
 
 /** Positioning marks drawn over the plan: Steps paths, the live position, a tapped-but-unconfirmed spot. */
 data class PlanOverlay(
@@ -48,8 +49,7 @@ fun RoomCanvas(
     onTap: (Point2) -> Unit,
     walls: List<Wall> = emptyList(),
     wallLabels: List<String> = emptyList(),
-    draftStart: Point2? = null,
-    draftEnd: Point2? = null,
+    plan: Plan? = null,
     /** Overrides the heat colour of a cell (col, row); used by the best-AP layer. */
     cellColor: ((Int, Int) -> Color)? = null,
     overlay: PlanOverlay = PlanOverlay(),
@@ -80,10 +80,13 @@ fun RoomCanvas(
         val roomH = room.lengthM.toFloat() * s
         fun px(p: Point2) = Offset(ox + p.x.toFloat() * s, oy + p.y.toFloat() * s)
 
-        drawRect(Color(0xFF0B1A24), Offset(ox, oy), Size(roomW, roomH))
+        drawRect(PlanBackground, Offset(ox, oy), Size(roomW, roomH))
+        if (plan != null && grid == null) drawPlan(plan, { px(it) }, lines = false)
         if (grid != null) clipRect(ox, oy, ox + roomW, oy + roomH) {
             val cell = grid.cellM.toFloat() * s
             for (r in 0 until grid.rows) for (c in 0 until grid.cols) {
+                // L-shaped and multi-room plans: leave cells outside every room empty
+                if (plan != null && !plan.contains(Point2((c + 0.5) * grid.cellM, (r + 0.5) * grid.cellM))) continue
                 drawRect(
                     cellColor?.invoke(c, r) ?: Color(HeatColors.argb(grid.at(c, r))),
                     Offset(ox + c * cell, oy + r * cell),
@@ -97,7 +100,7 @@ fun RoomCanvas(
             m = 1
             while (m < room.lengthM) { drawLine(Color(0x22FFFFFF), Offset(ox, oy + m * s), Offset(ox + roomW, oy + m * s)); m++ }
         }
-        drawRect(teal, Offset(ox, oy), Size(roomW, roomH), style = Stroke(3f))
+        if (plan == null) drawRect(teal, Offset(ox, oy), Size(roomW, roomH), style = Stroke(3f))
 
         val label = TextStyle(color = Color.White, fontSize = 11.sp)
         if (hotspot != null) {
@@ -107,8 +110,9 @@ fun RoomCanvas(
             }
         }
         val wallColor = Color(0xFFFF8A3D)
+        if (plan != null) drawPlan(plan, { px(it) }, fills = false)
         walls.forEachIndexed { i, w ->
-            drawLine(wallColor, px(w.a), px(w.b), 7f)
+            if (plan == null) drawLine(wallColor, px(w.a), px(w.b), 7f)
             val text = wallLabels.getOrNull(i) ?: ""
             if (text.isEmpty()) return@forEachIndexed
             val mid = Offset((px(w.a).x + px(w.b).x) / 2f, (px(w.a).y + px(w.b).y) / 2f)
@@ -116,10 +120,6 @@ fun RoomCanvas(
             val at = Offset(mid.x + 6f, mid.y + 4f)
             drawRect(Color(0xCC000000), at, Size(layout.size.width.toFloat(), layout.size.height.toFloat()))
             drawText(layout, color = wallColor, topLeft = at)
-        }
-        if (draftStart != null) {
-            drawCircle(wallColor, 8f, px(draftStart))
-            if (draftEnd != null) drawLine(wallColor, px(draftStart), px(draftEnd), 5f, pathEffect = PathEffect.dashPathEffect(floatArrayOf(12f, 8f)))
         }
         fun line(path: List<Point2>, color: Color, width: Float, dash: PathEffect? = null) {
             for (i in 1 until path.size) drawLine(color, px(path[i - 1]), px(path[i]), width, pathEffect = dash)

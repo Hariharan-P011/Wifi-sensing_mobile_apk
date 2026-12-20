@@ -15,6 +15,7 @@ import com.example.wifisensemobile.heatmap.Point2
 import com.example.wifisensemobile.heatmap.Room
 import com.example.wifisensemobile.heatmap.SurveyPoint
 import com.example.wifisensemobile.heatmap.Wall
+import com.example.wifisensemobile.plan.EditorState
 import com.example.wifisensemobile.plan.Plan
 import com.example.wifisensemobile.heatmap.WallFit
 import com.example.wifisensemobile.heatmap.WallModel
@@ -45,7 +46,7 @@ import kotlinx.coroutines.launch
 const val LAYER_HOTSPOT = "hotspot"
 const val LAYER_BEST = "best"
 
-enum class SurveyStage { ROOM, HOTSPOT, MEASURE }
+enum class SurveyStage { PLAN, HOTSPOT, MEASURE }
 
 enum class ArStage { IDLE, AT_HOTSPOT, SECOND, TRACKING }
 
@@ -77,9 +78,11 @@ data class StepsUiState(
 )
 
 data class SurveyUiState(
-    val stage: SurveyStage = SurveyStage.ROOM,
-    val widthText: String = "",
-    val lengthText: String = "",
+    val stage: SurveyStage = SurveyStage.PLAN,
+    /** The plan editor's state while drawing. Becomes [plan] when the step is confirmed. */
+    val editor: EditorState = EditorState(),
+    /** The plan was opened from the Measure step: confirming goes back there and keeps the readings. */
+    val planReturn: Boolean = false,
     val room: Room? = null,
     val hotspotPos: Point2? = null,
     val hotspotSsid: String = "",
@@ -99,10 +102,6 @@ data class SurveyUiState(
     val fieldError: String? = null,
     /** The floor plan: rooms, free walls, obstacles, openings. [room] is its bounding area. */
     val plan: Plan = Plan(),
-    /** Add-wall mode: two taps on the plan, then a material. */
-    val wallMode: Boolean = false,
-    val wallStart: Point2? = null,
-    val wallEnd: Point2? = null,
     val mode: PositionMode = PositionMode.TAPS,
     val arAvailable: Boolean = false,
     /** The "hold the phone the same way" tip, shown until dismissed once. */
@@ -138,18 +137,39 @@ class MapViewModel(
 
     // ---------------------------------------------------------------- room
 
-    fun setRoomText(width: String? = null, length: String? = null) =
-        _survey.update { it.copy(widthText = width ?: it.widthText, lengthText = length ?: it.lengthText, fieldError = null) }
+    /** Applies one editor gesture (tool change, tap, drag, undo...) to the plan being drawn. */
+    fun editPlan(f: (EditorState) -> EditorState): EditorState {
+        var out = _survey.value.editor
+        _survey.update { out = f(it.editor); it.copy(editor = out, fieldError = null) }
+        return out          // the gesture code needs the result at once (did the tool claim the drag?)
+    }
 
-    fun confirmRoom() {
-        val w = _survey.value.widthText.replace(',', '.').toDoubleOrNull()
-        val l = _survey.value.lengthText.replace(',', '.').toDoubleOrNull()
-        if (w == null || l == null || w !in 1.0..200.0 || l !in 1.0..200.0) {
-            _survey.update { it.copy(fieldError = "Enter both sizes in metres, between 1 and 200.") }
+    /** Replaces the plan being drawn (saved plan, tests). */
+    fun setPlan(plan: Plan) = _survey.update { it.copy(editor = it.editor.loaded(plan), fieldError = null) }
+
+    fun confirmPlan() {
+        val s = _survey.value
+        val plan = s.editor.plan
+        val room = plan.bounds()
+        if (room == null || room.widthM < 1.0 || room.lengthM < 1.0) {
+            _survey.update { it.copy(fieldError = "Draw at least one room (a rectangle or polygon, at least 1 m each way).") }
             return
         }
-        _survey.update { it.copy(room = Room(w, l), plan = Plan.rectangle(w, l), stage = SurveyStage.HOTSPOT, fieldError = null, message = "") }
+        _survey.update {
+            it.copy(room = room, plan = plan, planReturn = false, fieldError = null, message = if (s.planReturn) "Plan updated." else "",
+                stage = if (s.planReturn) SurveyStage.MEASURE else SurveyStage.HOTSPOT).remodel()
+        }
+        if (s.planReturn) viewModelScope.launch { persist() }
     }
+
+    /** Back to the plan editor from the Measure step, keeping the readings. */
+    fun editPlanFromMeasure() {
+        stopWalk(); stopAr()
+        _survey.update { it.copy(stage = SurveyStage.PLAN, planReturn = true, editor = it.editor.loaded(it.plan), message = "") }
+    }
+
+    /** Leaves the editor without applying changes (only when it was opened from Measure). */
+    fun cancelPlanEdit() = _survey.update { it.copy(stage = SurveyStage.MEASURE, planReturn = false, message = "") }
 
     // ---------------------------------------------------------------- hotspot
 
@@ -171,42 +191,14 @@ class MapViewModel(
 
     // ---------------------------------------------------------------- walls
 
-    /** A tap on the plan: a wall corner in add-wall mode, otherwise a reading. */
+    /** A tap on the plan while measuring: where the user stands (Taps), a waypoint (Steps) or the AR alignment spot. */
     fun tapPlan(pos: Point2) {
         val s = _survey.value
-        if (!s.wallMode) {
-            when (s.mode) {
-                PositionMode.STEPS -> _survey.update { it.copy(stepsUi = it.stepsUi.copy(pending = pos)) }
-                PositionMode.AR -> if (s.arUi.stage == ArStage.SECOND) _survey.update { it.copy(arUi = it.arUi.copy(pending = pos)) }
-                PositionMode.TAPS -> measureAt(pos)
-            }
-            return
+        when (s.mode) {
+            PositionMode.STEPS -> _survey.update { it.copy(stepsUi = it.stepsUi.copy(pending = pos)) }
+            PositionMode.AR -> if (s.arUi.stage == ArStage.SECOND) _survey.update { it.copy(arUi = it.arUi.copy(pending = pos)) }
+            PositionMode.TAPS -> measureAt(pos)
         }
-        _survey.update {
-            if (it.wallStart == null || it.wallEnd != null) it.copy(wallStart = pos, wallEnd = null, message = "Tap the other end of the wall.")
-            else it.copy(wallEnd = pos, message = "Pick the wall material.")
-        }
-    }
-
-    fun toggleWallMode() = _survey.update {
-        it.copy(wallMode = !it.wallMode, wallStart = null, wallEnd = null,
-            message = if (!it.wallMode) "Tap one end of the wall on the plan." else "")
-    }
-
-    fun addWall(material: WallMaterial) {
-        val s = _survey.value
-        val a = s.wallStart ?: return
-        val b = s.wallEnd ?: return
-        val plan = s.plan.copy(walls = s.plan.walls + Wall(a.x, a.y, b.x, b.y, material))
-        _survey.update { it.copy(plan = plan, wallStart = null, wallEnd = null, message = "Wall added. Tap to add another, or press Done.").remodel() }
-        viewModelScope.launch { persist() }
-    }
-
-    fun cancelWall() = _survey.update { it.copy(wallStart = null, wallEnd = null, message = "") }
-
-    fun deleteLastWall() {
-        _survey.update { it.copy(plan = it.plan.copy(walls = it.plan.walls.dropLast(1)), message = "Removed the last wall.").remodel() }
-        viewModelScope.launch { persist() }
     }
 
     // ---------------------------------------------------------------- measuring
@@ -290,7 +282,7 @@ class MapViewModel(
             is MotionEvent.Step -> { w.onStep(StepSample(e.timeMs, e.headingRad)); publishWalk() }
             is MotionEvent.Still -> {
                 val s = _survey.value
-                if (s.measuring || s.wallMode || s.hotspotBssid.isBlank()) return
+                if (s.measuring || s.hotspotBssid.isBlank()) return
                 if (!scans.hasPermission()) { _survey.update { it.copy(message = "Grant location permission first (tap Scan on the Networks tab).") }; return }
                 _survey.update { it.copy(measuring = true, message = "Standing still: measuring. Hold still...") }
                 viewModelScope.launch {
@@ -377,7 +369,7 @@ class MapViewModel(
         if (f.tracking != ArTracking.TRACKING || prev == null || f.timeMs <= prev.timeMs) { arStill.reset(); return }
         val speed = Math.sqrt((f.x - prev.x) * (f.x - prev.x) + (f.y - prev.y) * (f.y - prev.y) + (f.z - prev.z) * (f.z - prev.z)) /
             ((f.timeMs - prev.timeMs) / 1000.0)
-        if (arStill.onSpeed(f.timeMs, speed) && !s.measuring && !s.wallMode) {
+        if (arStill.onSpeed(f.timeMs, speed) && !s.measuring) {
             val room = s.room ?: return
             if (live.x !in -0.5..room.widthM + 0.5 || live.y !in -0.5..room.lengthM + 0.5) {
                 say("You are outside the plan here, so no reading was taken. Check the alignment."); return
@@ -444,12 +436,19 @@ class MapViewModel(
         val sv = surveys.load(id) ?: return@launch
         stopWalk(); stopAr()
         _survey.value = freshSurvey().copy(
-            stage = SurveyStage.MEASURE, widthText = formatMetres(sv.room.widthM), lengthText = formatMetres(sv.room.lengthM),
+            stage = SurveyStage.MEASURE, editor = EditorState().loaded(sv.plan),
             room = sv.room, plan = sv.plan, hotspotPos = sv.hotspotPos, hotspotSsid = sv.hotspotSsid, hotspotBssid = sv.hotspotBssid,
             points = sv.points, savedSurveyId = id,
             message = "Loaded ${sv.name}. Tap the plan to add more readings."
         ).remodel()
         scans.setMyHotspot(sv.hotspotBssid)
+    }
+
+    /** A saved plan reused for a new survey: same rooms, walls, obstacles and doors; no hotspot, no readings. */
+    fun newSurveyOnPlan(id: Long) = viewModelScope.launch {
+        val sv = surveys.load(id) ?: return@launch
+        stopWalk(); stopAr()
+        _survey.value = freshSurvey().copy(editor = EditorState().loaded(sv.plan), message = "Plan copied from ${sv.name}. Adjust it, then continue.")
     }
 
     fun deleteSurvey(id: Long) = viewModelScope.launch {

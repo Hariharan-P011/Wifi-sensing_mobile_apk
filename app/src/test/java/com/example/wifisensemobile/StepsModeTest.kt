@@ -9,6 +9,7 @@ import com.example.wifisensemobile.data.ScanRepository
 import com.example.wifisensemobile.data.SurveyRepository
 import com.example.wifisensemobile.database.WifiDatabase
 import com.example.wifisensemobile.heatmap.Point2
+import com.example.wifisensemobile.plan.Plan
 import com.example.wifisensemobile.positioning.MemoryPositioningPrefs
 import com.example.wifisensemobile.positioning.MotionEvent
 import com.example.wifisensemobile.positioning.MotionSensors
@@ -54,7 +55,7 @@ class StepsModeTest {
     @Test fun walkIsCorrectedToTheSecondWaypoint() {
         val vm = viewModel()
         assertEquals(PositionMode.STEPS, vm.survey.value.mode)          // default without ARCore
-        vm.setRoomText("10", "6"); vm.confirmRoom()
+        vm.setPlan(Plan.rectangle(10.0, 6.0)); vm.confirmPlan()
         vm.placeHotspot(Point2(1.0, 1.0))
         vm.chooseHotspotNetwork(com.example.wifisensemobile.model.WifiNetwork("Hot", "aa:bb:cc:dd:ee:ff", -50, 2437, 6, "[ESS]"))
         vm.confirmHotspot()
@@ -89,7 +90,7 @@ class StepsModeTest {
     @Test fun tapsModeStillMeasuresOnTap() {
         val vm = viewModel()
         vm.setMode(PositionMode.TAPS)
-        vm.setRoomText("10", "6"); vm.confirmRoom(); vm.placeHotspot(Point2(1.0, 1.0))
+        vm.setPlan(Plan.rectangle(10.0, 6.0)); vm.confirmPlan(); vm.placeHotspot(Point2(1.0, 1.0))
         vm.tapPlan(Point2(3.0, 3.0))
         assertEquals(null, vm.survey.value.stepsUi.pending)              // not treated as a waypoint
     }

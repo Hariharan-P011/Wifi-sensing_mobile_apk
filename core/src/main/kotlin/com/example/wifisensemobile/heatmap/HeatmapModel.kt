@@ -125,11 +125,15 @@ object HeatmapModel {
         return HeatGrid(cols, rows, cell, values)
     }
 
-    fun summarize(grid: HeatGrid, room: Room, hotspot: Point2): CoverageSummary {
+    /** [inside] limits the statistics to cells that belong to a room (L-shaped plans have empty corners). */
+    fun summarize(grid: HeatGrid, room: Room, hotspot: Point2, inside: (Point2) -> Boolean = { true }): CoverageSummary {
         var sum = 0.0; var weakest = Double.MAX_VALUE; var strongest = -Double.MAX_VALUE
         var weakAt = Point2(0.0, 0.0)
         var a67 = 0; var a70 = 0; var a80 = 0
+        var n = 0
         for (r in 0 until grid.rows) for (c in 0 until grid.cols) {
+            if (!inside(Point2((c + 0.5) * grid.cellM, (r + 0.5) * grid.cellM))) continue
+            n++
             val v = grid.at(c, r)
             sum += v
             if (v < weakest) { weakest = v; weakAt = Point2((c + 0.5) * grid.cellM, (r + 0.5) * grid.cellM) }
@@ -138,7 +142,7 @@ object HeatmapModel {
             if (v >= -70) a70++
             if (v >= -80) a80++
         }
-        val n = grid.values.size
+        if (n == 0) return summarize(grid, room, hotspot)
         fun pct(x: Int) = Math.round(100.0 * x / n).toInt()
         val p70 = pct(a70)
         val verdict = when {

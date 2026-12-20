@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
@@ -46,7 +47,12 @@ import com.example.wifisensemobile.heatmap.CoverageVerdict
 import com.example.wifisensemobile.heatmap.HeatColors
 import com.example.wifisensemobile.heatmap.HeatmapModel
 import com.example.wifisensemobile.heatmap.Room
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.ui.semantics.Role
+import androidx.compose.runtime.LaunchedEffect
 import com.example.wifisensemobile.heatmap.WallFit
+import com.example.wifisensemobile.data.formatMetres
+import com.example.wifisensemobile.plan.Plan
 import com.example.wifisensemobile.heatmap.WallMaterial
 import com.example.wifisensemobile.heatmap.WallModel
 import kotlin.math.roundToInt
@@ -69,45 +75,40 @@ fun HeatmapScreen(vm: MapViewModel, scan: ScanUiState, survey: SurveyUiState, sa
             ScreenTitle(
                 "Signal survey",
                 when (survey.stage) {
-                    SurveyStage.ROOM -> "Step 1 of 3: room size"
+                    SurveyStage.PLAN -> "Step 1 of 3: draw the floor plan"
                     SurveyStage.HOTSPOT -> "Step 2 of 3: where is the hotspot?"
                     SurveyStage.MEASURE -> "Step 3 of 3: walk the room and take readings"
                 }
             )
         }
         when (survey.stage) {
-            SurveyStage.ROOM -> roomStep(vm, survey, saved)
+            SurveyStage.PLAN -> planStep(vm, survey, saved)
             SurveyStage.HOTSPOT -> hotspotStep(vm, scan, survey, onScan)
             SurveyStage.MEASURE -> measureStep(vm, survey)
         }
     }
 }
 
-private fun LazyListScope.roomStep(vm: MapViewModel, s: SurveyUiState, saved: List<SavedSurvey>) {
+private fun LazyListScope.planStep(vm: MapViewModel, s: SurveyUiState, saved: List<SavedSurvey>) {
     item {
-        Panel("Room size") {
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                OutlinedTextField(
-                    value = s.widthText, onValueChange = { vm.setRoomText(width = it) }, label = { Text("Width (m)") },
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), singleLine = true, modifier = Modifier.weight(1f)
-                )
-                OutlinedTextField(
-                    value = s.lengthText, onValueChange = { vm.setRoomText(length = it) }, label = { Text("Length (m)") },
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), singleLine = true, modifier = Modifier.weight(1f)
-                )
-            }
+        Panel("Floor plan") {
+            PlanEditorPanel(s.editor, vm::editPlan)
             s.fieldError?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
-            Button(onClick = vm::confirmRoom, modifier = Modifier.fillMaxWidth()) { Text("Next: place the hotspot") }
+            Row(horizontalArrangement = Arrangement.spacedBy(Dimens.s), modifier = Modifier.fillMaxWidth()) {
+                if (s.planReturn) OutlinedButton(onClick = vm::cancelPlanEdit) { Text("Cancel") }
+                Button(onClick = vm::confirmPlan, modifier = Modifier.weight(1f)) { Text(if (s.planReturn) "Apply plan" else "Next: place the hotspot") }
+            }
         }
     }
-    if (saved.isNotEmpty()) {
+    if (saved.isNotEmpty() && !s.planReturn) {
         item { SectionHeader("Saved surveys") }
         items(saved, key = { it.id }) { sv ->
             Panel {
                 Text(sv.name, fontWeight = FontWeight.SemiBold)
-                Hint("${sv.widthM} x ${sv.lengthM} m • ${sv.points} reading(s)")
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Hint("${formatMetres(sv.widthM)} x ${formatMetres(sv.lengthM)} m • ${sv.points} reading(s)")
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(Dimens.s)) {
                     OutlinedButton(onClick = { vm.loadSurvey(sv.id) }) { Text("Open") }
+                    OutlinedButton(onClick = { vm.newSurveyOnPlan(sv.id) }) { Text("New survey on this plan") }
                     TextButton(onClick = { vm.deleteSurvey(sv.id) }) { Text("Delete", color = Danger) }
                 }
             }
@@ -117,9 +118,10 @@ private fun LazyListScope.roomStep(vm: MapViewModel, s: SurveyUiState, saved: Li
 
 private fun LazyListScope.hotspotStep(vm: MapViewModel, scan: ScanUiState, s: SurveyUiState, onScan: () -> Unit) {
     val room = s.room ?: return
+    item { LaunchedEffect(Unit) { if (scan.networks.isEmpty()) onScan() } }   // use the latest results, scan when there are none
     item {
         Panel("1. Tap where the hotspot stands") {
-            RoomCanvas(room, s.hotspotPos, emptyList(), null, false, onTap = vm::placeHotspot)
+            RoomCanvas(room, s.hotspotPos, emptyList(), null, false, onTap = vm::placeHotspot, plan = s.plan)
             Hint(
                 s.hotspotPos?.let { "Hotspot at (${"%.1f".format(it.x)}, ${"%.1f".format(it.y)}) m. Tap again to move it." }
                     ?: "Top-left is (0, 0). The room is ${room.widthM} x ${room.lengthM} m."
@@ -130,13 +132,13 @@ private fun LazyListScope.hotspotStep(vm: MapViewModel, scan: ScanUiState, s: Su
         Panel("2. Which network is the hotspot?") {
             OutlinedButton(onClick = onScan, modifier = Modifier.fillMaxWidth()) { Text("Scan again") }
             if (scan.networks.isEmpty()) Hint("No networks yet. Scan first.")
-            Hint("Tip: use a second device or an ESP32 as the hotspot. A phone cannot scan its own hotspot.")
+            Hint("Pick the router you want to map. Tip: the network you are connected to gives the most reliable readings.")
         }
     }
     items(scan.networks, key = { "hs_${it.bssid}_${it.frequencyMhz}" }) { n -> HotspotChoice(n, n.bssid.equals(s.hotspotBssid, true)) { vm.chooseHotspotNetwork(n) } }
     item {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-            OutlinedButton(onClick = { vm.backTo(SurveyStage.ROOM) }) { Text("Back") }
+            OutlinedButton(onClick = { vm.backTo(SurveyStage.PLAN) }) { Text("Back") }
             Button(onClick = vm::confirmHotspot, enabled = s.hotspotPos != null && s.hotspotBssid.isNotBlank(), modifier = Modifier.weight(1f)) {
                 Text("Start survey")
             }
@@ -147,8 +149,11 @@ private fun LazyListScope.hotspotStep(vm: MapViewModel, scan: ScanUiState, s: Su
 @Composable
 private fun HotspotChoice(n: WifiNetwork, selected: Boolean, onClick: () -> Unit) {
     Panel {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            RadioButton(selected = selected, onClick = onClick)
+        Row(
+            Modifier.fillMaxWidth().heightIn(min = 48.dp).selectable(selected = selected, onClick = onClick, role = Role.RadioButton),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            RadioButton(selected = selected, onClick = null)
             Column(Modifier.weight(1f)) {
                 Text(n.displayName, fontWeight = FontWeight.SemiBold)
                 Hint("Ch ${n.channel} • ${n.band.label} • ${n.bssid}")
@@ -182,7 +187,7 @@ private fun LazyListScope.measureStep(vm: MapViewModel, s: SurveyUiState) {
                 OutlinedButton(onClick = vm::resetWalk, enabled = s.points.isNotEmpty() && !s.measuring) { Text("Reset walk") }
                 OutlinedButton(onClick = { vm.backTo(SurveyStage.HOTSPOT) }) { Text("Move hotspot") }
             }
-            WallControls(vm, s)
+            OutlinedButton(onClick = vm::editPlanFromMeasure, enabled = !s.measuring) { Text("Edit plan") }
         }
     }
     val grid = s.grid
@@ -197,26 +202,9 @@ private fun LazyListScope.measureStep(vm: MapViewModel, s: SurveyUiState) {
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-private fun WallControls(vm: MapViewModel, s: SurveyUiState) {
-    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        if (s.wallMode) Button(onClick = vm::toggleWallMode) { Text("Done with walls") }
-        else OutlinedButton(onClick = vm::toggleWallMode) { Text("Add wall") }
-        OutlinedButton(onClick = vm::deleteLastWall, enabled = s.plan.walls.isNotEmpty()) { Text("Delete last wall") }
-    }
-    if (s.wallMode && s.wallEnd != null) {
-        Hint("Material of this wall:")
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            WallMaterial.entries.forEach { m -> OutlinedButton(onClick = { vm.addWall(m) }) { Text("${m.label} (~${m.priorDb.toInt()} dB)") } }
-            TextButton(onClick = vm::cancelWall) { Text("Cancel") }
-        }
-    } else if (s.wallMode) Hint("Wall mode: tap two points on the plan to draw a wall. Readings are paused.")
-}
-
 @Composable
 private fun CoveragePanel(room: Room, s: SurveyUiState) {
-    val summary = remember(s.grid, s.points, s.hotspotPos) { HeatmapModel.summarize(s.grid!!, room, s.hotspotPos!!) }
+    val summary = remember(s.grid, s.points, s.hotspotPos) { HeatmapModel.summarize(s.grid!!, room, s.hotspotPos!!) { s.plan.contains(it) } }
     Panel("Coverage summary") {
         val color = when (summary.verdict) {
             CoverageVerdict.EXCELLENT -> Good; CoverageVerdict.GOOD -> Teal
@@ -270,7 +258,7 @@ private fun LayerView(vm: MapViewModel, s: SurveyUiState, room: Room, need: Int)
         }
     }
     RoomCanvas(room, s.hotspotPos, s.points, grid, s.showValues, onTap = vm::tapPlan,
-        walls = s.walls, wallLabels = wallLabels(s), draftStart = s.wallStart, draftEnd = s.wallEnd, overlay = overlayOf(s),
+        walls = s.walls, wallLabels = wallLabels(s), plan = s.plan, overlay = overlayOf(s),
         cellColor = if (showBest) { c, r ->
             val g = best!!.grid
             lerp(Color(0xFF0B1A24), apPalette[best.apAt(c, r) % apPalette.size], (0.3f + 0.7f * ((g.at(c, r) + 90.0) / 50.0).coerceIn(0.0, 1.0)).toFloat())
