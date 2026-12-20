@@ -42,3 +42,13 @@ Emulators cannot scan real Wi-Fi, so these can only be confirmed on hardware. Ti
 | 36 | P4 foreground service: notification appears while hosting/joined, tapping opens the app, Stop ends the session on every phone; Android 13+ notification permission denied still works; Android 14 location-type service starts only with location permission | pending |
 | 37 | P4 Android versions: join flow on API 30 or older (location instead of Bluetooth permissions) and on 31+ (Nearby devices prompt with the reason) | pending |
 | 38 | P4 roamer: GoHere target appears as the green ring and changes after a reading near it; AR, Steps and Taps all send readings to the host | pending |
+| 39 | P5 Diagnose on a real phone: connected on 5 GHz and on 2.4 GHz; findings match what you know; "What ran" says ICMP ping or TCP connect; with mobile data on too, the router test still goes over Wi-Fi | pending |
+| 40 | P5 Diagnose sticky roaming and band: with a 2-AP same-SSID network, standing next to AP B while joined to far AP A shows the sticky-roaming finding; on 2.4 GHz with strong 5 GHz it says so | pending |
+| 41 | P5 gateway ping: on phones where `/system/bin/ping` is blocked or `-i 0.2` is refused, the TCP fallback produces numbers; loss and jitter are plausible next to a laptop ping | pending |
+| 42 | P5 uncertainty: a real survey's "stand here next" ring goes to unmeasured areas, and the Uncertainty layer is about 0 at readings and grows away from them | pending |
+| 43 | P5 interference and link speed: scan-based survey near a neighbour on the same channel shows a hotter Interference layer there; Link speed layer is in the right range (compare with Settings > Wi-Fi link speed at 3 spots) | pending |
+| 44 | P5 heights (ARCore phone): readings at about 0.3, 1.0 and 1.7 m show the height selector and the three maps differ plausibly | pending |
+| 45 | P5 recommendations: the suggested AP position and channel are sensible for a real flat; moving the AP there and surveying again improves the -67 dBm share | pending |
+| 46 | P5 Networks: vendor names on known routers; a phone hotspot or your own phone's hotspot shows "Private address"; a moving hotspot gets the moving flag after a few scans; security hints on an open network and a WPS router | pending |
+| 47 | P5 export: PDF opens in a viewer, maps and text readable, hidden addresses really absent (search the PDF for the router's MAC and name); with the switch off they are present; PNG and CSV open; Share sends only the chosen file; files are gone after 24 h | pending |
+| 48 | P5 upgrade: install the previous build (Room v6) with saved surveys and over it this build (v7): surveys and readings survive, interference layer says nothing for old readings until re-surveyed | pending |
