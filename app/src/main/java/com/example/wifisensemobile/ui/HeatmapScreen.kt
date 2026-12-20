@@ -81,6 +81,12 @@ import com.example.wifisensemobile.data.ScanUiState
 import com.example.wifisensemobile.viewmodel.LAYER_BEST
 import com.example.wifisensemobile.viewmodel.LAYER_HOTSPOT
 import com.example.wifisensemobile.viewmodel.LAYER_UNCERTAINTY
+import com.example.wifisensemobile.viewmodel.LAYER_INTERFERENCE
+import com.example.wifisensemobile.viewmodel.LAYER_SPEED
+import com.example.wifisensemobile.heatmap.HeightBand
+import com.example.wifisensemobile.heatmap.Interference
+import com.example.wifisensemobile.heatmap.LinkSpeed
+import com.example.wifisensemobile.heatmap.WifiStandard
 import com.example.wifisensemobile.viewmodel.SurveyStage
 import com.example.wifisensemobile.viewmodel.SurveyUiState
 import com.example.wifisensemobile.viewmodel.MapViewModel
@@ -392,11 +398,27 @@ private fun LayerView(vm: MapViewModel, s0: SurveyUiState, room: Room, need: Int
     val showBest = s.layer == LAYER_BEST && best != null
     val other = s.apMaps.firstOrNull { it.bssid == s.layer }
     val showSd = s.layer == LAYER_UNCERTAINTY && s.uncertainty != null
+    val interference = remember(s.apMaps, s.hotspotFreq) { Interference.grid(s.hotspotFreq, s.apMaps) }
+    val showInterf = s.layer == LAYER_INTERFERENCE && interference != null
+    val speed = remember(s.grid, s.speedStandard, s.speedWidthMhz) { s.grid?.let { LinkSpeed.grid(it, s.speedStandard, s.speedWidthMhz) } }
+    val topMbps = LinkSpeed.phyMbps(s.speedStandard.maxMcs, s.speedStandard, s.speedWidthMhz)
+    val showSpeed = s.layer == LAYER_SPEED && speed != null
     val grid = when {
         showSd -> s.uncertainty
+        showInterf -> interference
+        showSpeed -> speed
         showBest -> best!!.grid
         other != null -> other.grid
         else -> s.grid
+    }
+    val bandsHere = HeightBand.available(s.points)
+    if (results && bandsHere.isNotEmpty()) {
+        Text("Height of the readings", style = MaterialTheme.typography.labelMedium)
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FilterChip(s.heightBand == null, { vm.setHeightBand(null) }, { Text("All heights") })
+            bandsHere.forEach { b -> FilterChip(s.heightBand == b, { vm.setHeightBand(b) }, { Text(b.label) }) }
+        }
+        if (s.grid == null) Hint("Fewer than ${HeatmapModel.MIN_POINTS_FOR_MAP} readings at this height: measure more here, or pick another height.")
     }
     if (results && s.grid != null) {
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -404,6 +426,12 @@ private fun LayerView(vm: MapViewModel, s0: SurveyUiState, room: Room, need: Int
             s.apMaps.forEach { m -> FilterChip(s.layer == m.bssid, { vm.selectLayer(m.bssid) }, { Text(m.name) }) }
             if (s.apMaps.isNotEmpty()) FilterChip(s.layer == LAYER_BEST, { vm.selectLayer(LAYER_BEST) }, { Text("Best AP here") })
             FilterChip(s.layer == LAYER_UNCERTAINTY, { vm.selectLayer(LAYER_UNCERTAINTY) }, { Text("Uncertainty") })
+            if (interference != null) FilterChip(s.layer == LAYER_INTERFERENCE, { vm.selectLayer(LAYER_INTERFERENCE) }, { Text("Interference") })
+            FilterChip(s.layer == LAYER_SPEED, { vm.selectLayer(LAYER_SPEED) }, { Text("Link speed") })
+        }
+        if (s.layer == LAYER_SPEED) FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            WifiStandard.entries.forEach { st -> FilterChip(s.speedStandard == st, { vm.setSpeedStandard(st) }, { Text(st.label) }) }
+            listOf(20, 40, 80).forEach { w -> FilterChip(s.speedWidthMhz == w, { vm.setSpeedWidth(w) }, { Text("$w MHz") }) }
         }
         if (s.layer == LAYER_BEST && bands.size > 1) FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             FilterChip(s.bandFilter == null, { vm.setBandFilter(null) }, { Text("All bands") })
@@ -412,7 +440,9 @@ private fun LayerView(vm: MapViewModel, s0: SurveyUiState, room: Room, need: Int
     }
     RoomCanvas(room, s.hotspotPos, s.points, grid, s.showValues, onTap = if (results) ({ _ -> }) else vm::tapPlan,
         walls = s.walls, wallLabels = wallLabels(s), plan = s.plan, overlay = overlayOf(s).copy(suggestion = suggestion),
-        cellColor = if (showSd) { c, r -> uncertaintyColor(s.uncertainty!!.at(c, r)) } else if (showBest) { c, r ->
+        cellColor = if (showInterf) { c, r -> interferenceColor(interference!!.at(c, r)) }
+        else if (showSpeed) { c, r -> speedColor(speed!!.at(c, r), topMbps) }
+        else if (showSd) { c, r -> uncertaintyColor(s.uncertainty!!.at(c, r)) } else if (showBest) { c, r ->
             val g = best!!.grid
             lerp(Color(0xFF0B1A24), apPalette[best.apAt(c, r) % apPalette.size], (0.3f + 0.7f * ((g.at(c, r) + 90.0) / 50.0).coerceIn(0.0, 1.0)).toFloat())
         } else null)
@@ -429,6 +459,14 @@ private fun LayerView(vm: MapViewModel, s0: SurveyUiState, room: Room, need: Int
         showSd -> {
             ScaleLegend(listOf(uncertaintyColor(0.0), uncertaintyColor(3.0), uncertaintyColor(6.0)), "0 dB (measured)", "±3", "±6+ dB (guess)")
             Hint("How far the estimate may be off (one standard deviation). It is 0 at your readings and grows away from them: measure in the red areas to firm the map up.")
+        }
+        showInterf -> {
+            ScaleLegend(listOf(interferenceColor(0.0), interferenceColor(50.0), interferenceColor(100.0)), "0 clear", "50", "100 crowded")
+            Hint("How much the other APs' channels overlap the hotspot's channel (${s.hotspotFreq} MHz) at each spot, weighted by their signal there: the Networks-tab channel score, per cell. Neighbours are interpolated from your readings, so it is indicative.")
+        }
+        showSpeed -> {
+            ScaleLegend(listOf(speedColor(0.0, topMbps), speedColor(topMbps / 2, topMbps), speedColor(topMbps, topMbps)), "no link", "${(topMbps / 2).roundToInt()}", "${topMbps.roundToInt()} Mbps")
+            Hint("Expected link (PHY) speed for ${s.speedStandard.label} on ${s.speedWidthMhz} MHz from the signal alone. Assumes a phone with 2 spatial streams and short guard interval; real downloads are about ${(LinkSpeed.THROUGHPUT_FACTOR * 100).roundToInt()}% of this, less on a busy channel.")
         }
         grid == null -> Hint(readingsHint(s.mode, need))
         else -> {
@@ -471,6 +509,16 @@ private fun StatRow(label: String, value: String) {
         Text(label, style = MaterialTheme.typography.bodySmall, color = Muted, modifier = Modifier.weight(1f))
         Text(value, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
     }
+}
+
+/** 0 (clear) to 100 (crowded): green, amber, red. */
+internal fun interferenceColor(score: Double): Color =
+    if (score < 50) lerp(Color(0xFF2E9E5B), Color(0xFFE0A526), (score / 50.0).toFloat().coerceIn(0f, 1f)) else lerp(Color(0xFFE0A526), Color(0xFFD64545), ((score - 50) / 50.0).toFloat().coerceIn(0f, 1f))
+
+/** 0 Mbps (red) to [top] (green). */
+internal fun speedColor(mbps: Double, top: Double): Color {
+    val f = (mbps / top).toFloat().coerceIn(0f, 1f)
+    return if (f < 0.5f) lerp(Color(0xFFD64545), Color(0xFFE0A526), f * 2) else lerp(Color(0xFFE0A526), Color(0xFF2E9E5B), (f - 0.5f) * 2)
 }
 
 /** Low (green) to high (red) uncertainty in dB. */

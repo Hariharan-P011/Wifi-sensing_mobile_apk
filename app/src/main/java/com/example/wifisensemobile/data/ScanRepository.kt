@@ -202,7 +202,7 @@ class ScanRepository(
         val all = scanner.readLatestResults()
         val hit = all.firstOrNull { it.bssid.equals(bssid, true) } ?: return null
         // Keep every AP heard here, so the same walk also maps the other networks.
-        val aps = all.distinctBy { it.bssid.lowercase() }.map { ApReading(it.bssid, it.ssid, it.band.label, it.rssi) }
+        val aps = all.distinctBy { it.bssid.lowercase() }.map { ApReading(it.bssid, it.ssid, it.band.label, it.rssi, it.frequencyMhz, it.channelWidthMhz) }
         val note = when (fresh) {
             true -> "(fresh scan)"
             false -> "(Android reused cached results, so this may lag a little)"

@@ -4,6 +4,7 @@ import android.content.Context
 import android.database.sqlite.SQLiteDatabase
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
+import com.example.wifisensemobile.database.DiagnosisEntity
 import com.example.wifisensemobile.database.PointReadingEntity
 import com.example.wifisensemobile.database.SurveyWallEntity
 import com.example.wifisensemobile.database.WifiDatabase
@@ -73,6 +74,12 @@ class MigrationTest {
                 assertEquals(Geometry.rect(Point2(0.0, 0.0), Point2(5.0, 4.0)), PointsCodec.decode(room.points))
                 assertNull(survey.backdropFile)
                 assertEquals(0.5, survey.backdropAlpha, 0.0)
+                // v7: readings carry the AP channel (old ones say unknown), and the Diagnose history works
+                assertEquals(0, dao.readings(1).single().frequencyMhz)
+                assertEquals(20, dao.readings(1).single().widthMhz)
+                val dx = db.diagnosisDao()
+                dx.insert(DiagnosisEntity(createdAt = 5L, label = "kitchen", ssid = "Net", summary = "Weak signal", findings = "[]"))
+                assertEquals("kitchen", dx.latest()!!.label)
             }
         } finally {
             db.close()
@@ -107,6 +114,27 @@ class MigrationTest {
         }
     }
 
+    /** A v6 reading saved before the channel columns existed keeps its values and reads as "channel unknown". */
+    @Test
+    fun v6ReadingsGetUnknownChannelAndTheHistoryTableExists() {
+        val ctx = ApplicationProvider.getApplicationContext<Context>()
+        createDb(ctx, 6).apply {
+            execSQL("INSERT INTO surveys (id,name,widthM,lengthM,hotspotX,hotspotY,hotspotSsid,hotspotBssid,createdAt,floor,backdropAlpha) VALUES (3,'Old',4.0,3.0,1.0,1.0,'Net','aa:bb:cc:dd:ee:ff',1000,0,0.5)")
+            execSQL("INSERT INTO survey_points (id,surveyId,x,y,rssi,recordedAt,sampleCount) VALUES (9,3,1.0,1.0,-50.0,1000,1)")
+            execSQL("INSERT INTO point_readings (pointId,bssid,ssid,band,rssi) VALUES (9,'11:22:33:44:55:66','Other','2.4 GHz',-61)")
+            version = 6
+            close()
+        }
+        val db = openLatest(ctx)
+        try {
+            runBlocking {
+                val r = db.surveyDao().readings(3).single()
+                assertEquals(-61, r.rssi); assertEquals(0, r.frequencyMhz); assertEquals(20, r.widthMhz)
+                assertNull(db.diagnosisDao().latest())
+            }
+        } finally { db.close() }
+    }
+
     /** Builds a database of the exported schema [version] (createSql of every entity), ready to be opened by Room. */
     private fun createDb(ctx: Context, version: Int): SQLiteDatabase {
         val dbFile = ctx.getDatabasePath(DB)
@@ -125,7 +153,7 @@ class MigrationTest {
     }
 
     private fun openLatest(ctx: Context) = Room.databaseBuilder(ctx, WifiDatabase::class.java, DB)
-        .addMigrations(WifiDatabase.MIGRATION_2_3, WifiDatabase.MIGRATION_3_4, WifiDatabase.MIGRATION_4_5, WifiDatabase.MIGRATION_5_6)
+        .addMigrations(WifiDatabase.MIGRATION_2_3, WifiDatabase.MIGRATION_3_4, WifiDatabase.MIGRATION_4_5, WifiDatabase.MIGRATION_5_6, WifiDatabase.MIGRATION_6_7)
         .allowMainThreadQueries()
         .build()
 

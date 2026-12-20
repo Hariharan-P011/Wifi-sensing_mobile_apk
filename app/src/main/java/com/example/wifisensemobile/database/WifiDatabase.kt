@@ -95,8 +95,38 @@ data class PointReadingEntity(
     val bssid: String,
     val ssid: String,
     val band: String,
-    val rssi: Int
+    val rssi: Int,
+    /** v7: primary channel centre and width, for the interference layer; 0 / 20 on rows saved before. */
+    @ColumnInfo(defaultValue = "0") val frequencyMhz: Int = 0,
+    @ColumnInfo(defaultValue = "20") val widthMhz: Int = 20
 )
+
+/** One run of the Diagnose screen (v7). [findings] is the ranked list as JSON; no BSSID is kept. */
+@Entity(tableName = "diagnoses")
+data class DiagnosisEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val createdAt: Long,
+    /** Optional text the user typed ("kitchen"), empty when none. */
+    val label: String,
+    val ssid: String,
+    /** The headline finding, for the history list. */
+    val summary: String,
+    val findings: String
+)
+
+@Dao
+interface DiagnosisDao {
+    @Insert suspend fun insert(row: DiagnosisEntity): Long
+
+    @Query("SELECT * FROM diagnoses ORDER BY createdAt DESC")
+    fun observeAll(): Flow<List<DiagnosisEntity>>
+
+    @Query("SELECT * FROM diagnoses ORDER BY createdAt DESC LIMIT 1")
+    suspend fun latest(): DiagnosisEntity?
+
+    @Query("DELETE FROM diagnoses WHERE id = :id")
+    suspend fun delete(id: Long)
+}
 
 @Dao
 interface WifiScanDao {
@@ -168,13 +198,14 @@ interface SurveyDao {
 data class PointCount(val surveyId: Long, val count: Int)
 
 @Database(
-    entities = [WifiScanEntity::class, SurveyEntity::class, SurveyPointEntity::class, SurveyWallEntity::class, PointReadingEntity::class, PlanShapeEntity::class],
-    version = 6,
+    entities = [WifiScanEntity::class, SurveyEntity::class, SurveyPointEntity::class, SurveyWallEntity::class, PointReadingEntity::class, PlanShapeEntity::class, DiagnosisEntity::class],
+    version = 7,
     exportSchema = true
 )
 abstract class WifiDatabase : RoomDatabase() {
     abstract fun wifiScanDao(): WifiScanDao
     abstract fun surveyDao(): SurveyDao
+    abstract fun diagnosisDao(): DiagnosisDao
 
     companion object {
         val MIGRATION_2_3 = object : Migration(2, 3) {
@@ -225,6 +256,18 @@ abstract class WifiDatabase : RoomDatabase() {
             }
         }
 
+        /** AP channel on each reading (interference layer) and the Diagnose history table. */
+        val MIGRATION_6_7 = object : Migration(6, 7) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE point_readings ADD COLUMN frequencyMhz INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE point_readings ADD COLUMN widthMhz INTEGER NOT NULL DEFAULT 20")
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `diagnoses` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `createdAt` INTEGER NOT NULL, " +
+                        "`label` TEXT NOT NULL, `ssid` TEXT NOT NULL, `summary` TEXT NOT NULL, `findings` TEXT NOT NULL)"
+                )
+            }
+        }
+
         @Volatile private var instance: WifiDatabase? = null
 
         fun getInstance(context: Context): WifiDatabase =
@@ -233,7 +276,7 @@ abstract class WifiDatabase : RoomDatabase() {
                     context.applicationContext,
                     WifiDatabase::class.java,
                     "wifisense_mobile.db"
-                ).addMigrations(MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6).build().also { instance = it }
+                ).addMigrations(MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7).build().also { instance = it }
             }
     }
 }

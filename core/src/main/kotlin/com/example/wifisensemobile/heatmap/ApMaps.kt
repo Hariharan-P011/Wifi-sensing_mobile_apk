@@ -4,10 +4,14 @@ import kotlin.math.ceil
 import kotlin.math.max
 
 /** One access point heard at one survey point. [band] is a label such as "5 GHz". */
-data class ApReading(val bssid: String, val ssid: String, val band: String, val rssi: Int)
+data class ApReading(
+    val bssid: String, val ssid: String, val band: String, val rssi: Int,
+    /** Centre of the AP's primary channel and its occupied width; 0 / 20 on readings saved before v7. */
+    val frequencyMhz: Int = 0, val widthMhz: Int = 20
+)
 
 /** A coverage map for one AP. [modelled] is true only for the surveyed hotspot (its position is known). */
-data class ApMap(val bssid: String, val ssid: String, val band: String, val grid: HeatGrid, val modelled: Boolean, val readings: Int) {
+data class ApMap(val bssid: String, val ssid: String, val band: String, val grid: HeatGrid, val modelled: Boolean, val readings: Int, val frequencyMhz: Int = 0, val widthMhz: Int = 20) {
     val name: String get() = ssid.ifBlank { "(hidden)" } + " " + band
 }
 
@@ -54,7 +58,8 @@ object ApMaps {
             .take(MAX_OTHER_APS)
             .map { l ->
                 val first = l.first().second
-                ApMap(first.bssid, first.ssid, first.band, idwGrid(room, l.map { it.first to it.second.rssi.toDouble() }, maxCells), false, l.size)
+                ApMap(first.bssid, first.ssid, first.band, idwGrid(room, l.map { it.first to it.second.rssi.toDouble() }, maxCells), false, l.size,
+                    l.maxOf { it.second.frequencyMhz }, first.widthMhz)
             }
     }
 

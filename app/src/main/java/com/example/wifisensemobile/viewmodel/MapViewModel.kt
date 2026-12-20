@@ -15,6 +15,8 @@ import com.example.wifisensemobile.heatmap.Point2
 import com.example.wifisensemobile.heatmap.Room
 import com.example.wifisensemobile.heatmap.SurveyPoint
 import com.example.wifisensemobile.heatmap.Wall
+import com.example.wifisensemobile.heatmap.HeightBand
+import com.example.wifisensemobile.heatmap.WifiStandard
 import com.example.wifisensemobile.data.Backdrop
 import com.example.wifisensemobile.data.BackdropFiles
 import com.example.wifisensemobile.data.NoBackdropFiles
@@ -61,6 +63,8 @@ import com.example.wifisensemobile.mesh.Role as MeshRole
 const val LAYER_HOTSPOT = "hotspot"
 const val LAYER_BEST = "best"
 const val LAYER_UNCERTAINTY = "uncertainty"
+const val LAYER_INTERFERENCE = "interference"
+const val LAYER_SPEED = "speed"
 
 enum class SurveyStage { PLAN, HOTSPOT, MEASURE, RESULTS }
 
@@ -116,6 +120,14 @@ data class SurveyUiState(
     val uncertainty: HeatGrid? = null,
     /** "Stand here next": the standing cell where the map is least certain (farthest-from-readings until 3 readings exist). */
     val nextSpot: Point2? = null,
+    /** The hotspot's primary channel centre and width (0 = unknown); the interference layer needs it. */
+    val hotspotFreqMhz: Int = 0,
+    val hotspotWidthMhz: Int = 20,
+    /** Link-speed layer settings: Wi-Fi generation and channel width the phone is assumed to use. */
+    val speedStandard: WifiStandard = WifiStandard.WIFI5,
+    val speedWidthMhz: Int = 80,
+    /** Results shows only readings from this height band (AR surveys); null = all. */
+    val heightBand: HeightBand? = null,
     /** Interpolated maps of the other APs heard during the walk (scan readings only). */
     val apMaps: List<ApMap> = emptyList(),
     /** Which map is drawn: [LAYER_HOTSPOT], [LAYER_BEST] or a BSSID from [apMaps]. */
@@ -141,6 +153,10 @@ data class SurveyUiState(
 ) {
     /** Every wall the signal model sees: room edges, free walls and obstacle edges, openings cut out. */
     val walls: List<Wall> get() = plan.derivedWalls()
+
+    /** The hotspot's channel: chosen network, else the first reading that heard it with a channel. */
+    val hotspotFreq: Int get() = hotspotFreqMhz.takeIf { it > 0 }
+        ?: points.flatMap { it.aps }.firstOrNull { it.bssid.equals(hotspotBssid, true) && it.frequencyMhz > 0 }?.frequencyMhz ?: 0
 }
 
 /** The Map tab: room survey wizard, measuring, and saved surveys. */
@@ -306,7 +322,7 @@ class MapViewModel(
     fun placeHotspot(pos: Point2) = _survey.update { it.copy(hotspotPos = pos) }
 
     fun chooseHotspotNetwork(n: WifiNetwork) {
-        _survey.update { it.copy(hotspotSsid = n.ssid, hotspotBssid = n.bssid) }
+        _survey.update { it.copy(hotspotSsid = n.ssid, hotspotBssid = n.bssid, hotspotFreqMhz = n.frequencyMhz, hotspotWidthMhz = n.channelWidthMhz) }
         scans.setMyHotspot(n.bssid)
     }
 
@@ -317,7 +333,7 @@ class MapViewModel(
             message = "Stand somewhere in the room and tap that spot on the plan.") }
     }
 
-    fun backTo(stage: SurveyStage) { stopWalk(); stopAr(); _survey.update { it.copy(stage = stage, message = "") } }
+    fun backTo(stage: SurveyStage) { stopWalk(); stopAr(); _survey.update { it.copy(stage = stage, message = "", heightBand = null).remodel() } }
 
     // ---------------------------------------------------------------- walls
 
@@ -525,6 +541,13 @@ class MapViewModel(
         viewModelScope.launch { persist() }
     }
 
+    fun setSpeedStandard(std: WifiStandard) = _survey.update { it.copy(speedStandard = std) }
+
+    fun setSpeedWidth(mhz: Int) = _survey.update { it.copy(speedWidthMhz = mhz) }
+
+    /** Results: show only the readings of one height band (null = all). */
+    fun setHeightBand(band: HeightBand?) = _survey.update { it.copy(heightBand = band).remodel() }
+
     fun selectLayer(layer: String) = _survey.update { it.copy(layer = layer) }
 
     fun setBandFilter(band: String?) = _survey.update { it.copy(bandFilter = band) }
@@ -554,12 +577,14 @@ class MapViewModel(
         val r = room
         val hs = hotspotPos
         if (r == null || hs == null) return copy(grid = null, fit = null, uncertainty = null, nextSpot = null, apMaps = emptyList())
-        val others = ApMaps.others(r, points, hotspotBssid)
-        val layer = if (layer == LAYER_HOTSPOT || layer == LAYER_BEST || layer == LAYER_UNCERTAINTY || others.any { it.bssid == layer }) layer else LAYER_HOTSPOT
+        val band = heightBand?.takeIf { it in HeightBand.available(points) }
+        val pts = band?.let { HeightBand.slice(points, it) } ?: points
+        val others = ApMaps.others(r, pts, hotspotBssid)
+        val layer = if (layer in listOf(LAYER_HOTSPOT, LAYER_BEST, LAYER_UNCERTAINTY, LAYER_INTERFERENCE, LAYER_SPEED) || others.any { it.bssid == layer }) layer else LAYER_HOTSPOT
         val next = Guidance.nextSpotByUncertainty(plan, hs, points) ?: Guidance.nextSpot(plan, points.map { it.pos }, hs)
-        if (points.size < HeatmapModel.MIN_POINTS_FOR_MAP) return copy(grid = null, fit = null, uncertainty = null, nextSpot = next, apMaps = others, layer = layer)
-        val m = WallModel.build(r, hs, points, walls)
-        return copy(grid = m.grid, fit = m.fit, uncertainty = m.uncertainty, nextSpot = next, apMaps = others, layer = layer)
+        if (pts.size < HeatmapModel.MIN_POINTS_FOR_MAP) return copy(grid = null, fit = null, uncertainty = null, nextSpot = next, apMaps = others, layer = layer, heightBand = band)
+        val m = WallModel.build(r, hs, pts, walls)
+        return copy(grid = m.grid, fit = m.fit, uncertainty = m.uncertainty, nextSpot = next, apMaps = others, layer = layer, heightBand = band)
     }
 
     // ---------------------------------------------------------------- storage
@@ -581,6 +606,7 @@ class MapViewModel(
             stage = SurveyStage.MEASURE, editor = EditorState().loaded(sv.plan), backdrop = sv.backdrop,
             room = sv.room, plan = sv.plan, hotspotPos = sv.hotspotPos, hotspotSsid = sv.hotspotSsid, hotspotBssid = sv.hotspotBssid,
             points = sv.points, savedSurveyId = id,
+            hotspotFreqMhz = scans.state.value.networks.firstOrNull { it.bssid.equals(sv.hotspotBssid, true) }?.frequencyMhz ?: 0,
             message = "Loaded ${sv.name}. Tap the plan to add more readings."
         ).remodel()
         scans.setMyHotspot(sv.hotspotBssid)
