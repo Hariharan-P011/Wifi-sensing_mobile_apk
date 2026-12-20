@@ -64,10 +64,10 @@ val Muted: Color @Composable @ReadOnlyComposable get() = MaterialTheme.colorSche
 
 /** Material 3 theme: dynamic colour on Android 12+, fixed palette otherwise; follows the system light/dark setting. */
 @Composable
-fun WifiSenseTheme(dark: Boolean = isSystemInDarkTheme(), content: @Composable () -> Unit) {
+fun WifiSenseTheme(dark: Boolean = isSystemInDarkTheme(), dynamic: Boolean = true, content: @Composable () -> Unit) {
     val context = LocalContext.current
     val scheme = when {
-        Build.VERSION.SDK_INT >= 31 -> if (dark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
+        dynamic && Build.VERSION.SDK_INT >= 31 -> if (dark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
         dark -> Dark
         else -> Light
     }

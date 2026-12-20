@@ -1,0 +1,140 @@
+package com.example.wifisensemobile.ui
+
+import android.content.Context
+import android.net.wifi.WifiManager
+import android.os.Looper
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onRoot
+import androidx.room.Room
+import androidx.test.core.app.ApplicationProvider
+import com.example.wifisensemobile.congestion.CongestionAnalyzer
+import com.example.wifisensemobile.data.ScanRepository
+import com.example.wifisensemobile.data.ScanUiState
+import com.example.wifisensemobile.data.SurveyRepository
+import com.example.wifisensemobile.database.WifiDatabase
+import com.example.wifisensemobile.drone.DroneDetector
+import com.example.wifisensemobile.heatmap.Point2
+import com.example.wifisensemobile.heatmap.Room as RoomSize
+import com.example.wifisensemobile.heatmap.SurveyPoint
+import com.example.wifisensemobile.model.Band
+import com.example.wifisensemobile.model.WifiNetwork
+import com.example.wifisensemobile.scanner.WifiScanner
+import com.example.wifisensemobile.viewmodel.MapViewModel
+import com.example.wifisensemobile.viewmodel.SurveyStage
+import com.github.takahirom.roborazzi.captureRoboImage
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.runBlocking
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+
+/**
+ * Golden screenshots of the top-level screens with fake state (no real Wi-Fi).
+ * Record: ./gradlew.bat recordRoborazziDebug   Verify: ./gradlew.bat verifyRoborazziDebug
+ * Fixed (non-dynamic) colours keep the images identical across machines.
+ */
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(sdk = [34], qualifiers = "w360dp-h800dp-xhdpi")
+class ScreenshotTest {
+    @get:Rule val rule = createComposeRule()
+
+    private fun net(ssid: String, bssid: String, rssi: Int, freq: Int, ch: Int, caps: String = "[WPA2-PSK][ESS]") =
+        WifiNetwork(ssid, bssid, rssi, freq, ch, caps)
+
+    private val networks = listOf(
+        net("HomeNet", "aa:bb:cc:00:00:01", -48, 2437, 6),
+        net("Neighbour_2G", "aa:bb:cc:00:00:02", -62, 2437, 6),
+        net("Cafe Guest", "aa:bb:cc:00:00:03", -71, 2462, 11, "[ESS]"),
+        net("HomeNet_5G", "aa:bb:cc:00:00:04", -55, 5180, 36),
+        net("TELLO-A1B2C3", "60:60:1f:00:00:05", -66, 2412, 1, "[ESS]")
+    )
+
+    private val scan: ScanUiState = run {
+        val congestion = mapOf(
+            Band.GHZ_2_4 to CongestionAnalyzer.analyze(networks, Band.GHZ_2_4),
+            Band.GHZ_5 to CongestionAnalyzer.analyze(networks, Band.GHZ_5)
+        )
+        ScanUiState(
+            networks = networks,
+            smoothedRssi = networks.associate { it.bssid to it.rssi.toDouble() },
+            status = "Fresh scan results received.",
+            lastUpdated = "12:00:00",
+            congestion = congestion,
+            recommendations = congestion.mapNotNull { (b, l) -> CongestionAnalyzer.recommend(l)?.let { b to it } }.toMap(),
+            ranking = CongestionAnalyzer.rankNetworks(networks, congestion),
+            droneFindings = DroneDetector().evaluate(networks)
+        )
+    }
+
+    private fun shot(name: String, dark: Boolean, content: @Composable () -> Unit) {
+        rule.setContent {
+            WifiSenseTheme(dark = dark, dynamic = false) {
+                Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) { content() }
+            }
+        }
+        rule.onRoot().captureRoboImage("screenshots/$name-${if (dark) "dark" else "light"}.png")
+    }
+
+    @Test fun diagnoseLight() = shot("diagnose", false) { DiagnoseScreen() }
+    @Test fun diagnoseDark() = shot("diagnose", true) { DiagnoseScreen() }
+
+    @Test fun networksLight() = shot("networks", false) { NetworksScreen(scan, {}, {}, {}) }
+    @Test fun networksDark() = shot("networks", true) { NetworksScreen(scan, {}, {}, {}) }
+
+    @Test fun settingsLight() = shot("settings", false) { SettingsScreen(true, {}, {}, versionName = "2.0.0-alpha01") }
+    @Test fun settingsDark() = shot("settings", true) { SettingsScreen(true, {}, {}, versionName = "2.0.0-alpha01") }
+
+    @Test fun droneLight() = shot("drone", false) { DroneScreen(scan, {}, {}) }
+    @Test fun droneDark() = shot("drone", true) { DroneScreen(scan, {}, {}) }
+
+    @Test fun mapLight() { val vm = mapViewModel(); shot("map", false) { MapContent(vm) } }
+    @Test fun mapDark() { val vm = mapViewModel(); shot("map", true) { MapContent(vm) } }
+
+    /** The Map tab on a loaded survey, built through the real ViewModel over an in-memory database. */
+    @Composable
+    private fun MapContent(vm: MapViewModel) {
+        val state by vm.survey.collectAsState()
+        val saved by vm.savedSurveys.collectAsState()
+        HeatmapScreen(vm, scan, state, saved) {}
+    }
+
+    private fun mapViewModel(): MapViewModel {
+        val ctx = ApplicationProvider.getApplicationContext<Context>()
+        // Robolectric's WifiManager returns null scan results until told otherwise.
+        shadowOf(ctx.getSystemService(Context.WIFI_SERVICE) as WifiManager).setScanResults(emptyList())
+        val db = Room.inMemoryDatabaseBuilder(ctx, WifiDatabase::class.java).allowMainThreadQueries().build()
+        val surveys = SurveyRepository(db)
+        val scans = ScanRepository(ctx, WifiScanner(ctx), db.wifiScanDao(), CoroutineScope(SupervisorJob()))
+        val hotspot = Point2(1.0, 2.0)
+        val points = listOf(
+            0.5 to 0.5, 1.0 to 3.5, 2.5 to 2.0, 3.0 to 0.8, 3.5 to 3.4, 4.5 to 2.0, 5.2 to 0.7, 5.4 to 3.5
+        ).map { (x, y) ->
+            val d = maxOf(0.5, Point2(x, y).distanceTo(hotspot))
+            SurveyPoint(x, y, -35.0 - 25.0 * Math.log10(d))
+        }
+        val id = runBlocking { surveys.save(null, RoomSize(6.0, 4.0), hotspot, "HomeNet", "aa:bb:cc:00:00:01", points) }
+        runBlocking { db.surveyDao().rename(id, "Living room") } // default name has the clock time in it
+        return MapViewModel(scans, surveys).also { vm ->
+            vm.loadSurvey(id)
+            repeat(100) {
+                shadowOf(Looper.getMainLooper()).idle()
+                if (vm.survey.value.stage == SurveyStage.MEASURE) return@also
+                Thread.sleep(50)
+            }
+            error("survey did not load")
+        }
+    }
+}
