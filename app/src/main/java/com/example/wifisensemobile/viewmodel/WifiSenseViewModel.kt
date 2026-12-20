@@ -1,11 +1,8 @@
 package com.example.wifisensemobile.viewmodel
 
-import android.Manifest
 import android.app.Application
-import android.content.pm.PackageManager
 import android.location.LocationManager
 import android.os.Build
-import androidx.core.content.ContextCompat
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.room.withTransaction
@@ -121,9 +118,7 @@ class WifiSenseViewModel(app: Application) : AndroidViewModel(app) {
 
     // ---------------------------------------------------------------- scanning
 
-    fun hasPermission(): Boolean = ContextCompat.checkSelfPermission(
-        getApplication(), Manifest.permission.ACCESS_FINE_LOCATION
-    ) == PackageManager.PERMISSION_GRANTED
+    fun hasPermission(): Boolean = WifiScanner.hasPermissions(getApplication()).also { if (it) scanner.startConnectionWatch() }
 
     private fun locationEnabled(): Boolean {
         if (Build.VERSION.SDK_INT < 28) return true
@@ -131,7 +126,9 @@ class WifiSenseViewModel(app: Application) : AndroidViewModel(app) {
         return lm.isLocationEnabled
     }
 
-    fun onPermissionDenied() = _scan.update { it.copy(status = "Location permission is required to read Wi-Fi scan results.") }
+    override fun onCleared() = scanner.stopConnectionWatch()
+
+    fun onPermissionDenied() = _scan.update { it.copy(status = "Location (and, on Android 13+, Nearby devices) permission is required to read Wi-Fi scan results.") }
 
     fun scanNow() {
         if (!hasPermission()) { onPermissionDenied(); return }

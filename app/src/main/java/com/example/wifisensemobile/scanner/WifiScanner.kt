@@ -1,12 +1,20 @@
 package com.example.wifisensemobile.scanner
 
+import android.Manifest
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.content.pm.PackageManager
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkCapabilities
+import android.net.NetworkRequest
 import android.net.wifi.ScanResult
+import android.net.wifi.WifiInfo
 import android.net.wifi.WifiManager
 import android.os.Build
+import androidx.core.content.ContextCompat
 import com.example.wifisensemobile.model.WifiNetwork
 import com.example.wifisensemobile.model.frequencyToChannel
 import kotlinx.coroutines.channels.awaitClose
@@ -51,6 +59,41 @@ class WifiScanner(context: Context) {
         awaitClose { appContext.unregisterReceiver(receiver) }
     }
 
+    private val connectivityManager =
+        appContext.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+
+    /** Latest connected AP seen by [watchCallback]; only used on API 31+. */
+    @Volatile private var watchedAp: ConnectedAp? = null
+    private var watchCallback: ConnectivityManager.NetworkCallback? = null
+
+    /**
+     * API 31+: WifiManager.connectionInfo is deprecated and redacted, so connected-AP data comes from a
+     * NetworkCallback with FLAG_INCLUDE_LOCATION_INFO (needs ACCESS_FINE_LOCATION when it is registered).
+     * Safe to call repeatedly; does nothing below API 31 or before the permission is granted.
+     */
+    fun startConnectionWatch() {
+        if (Build.VERSION.SDK_INT < 31 || watchCallback != null) return
+        if (ContextCompat.checkSelfPermission(appContext, Manifest.permission.ACCESS_FINE_LOCATION)
+            != PackageManager.PERMISSION_GRANTED) return
+        val callback = object : ConnectivityManager.NetworkCallback(ConnectivityManager.NetworkCallback.FLAG_INCLUDE_LOCATION_INFO) {
+            override fun onCapabilitiesChanged(network: Network, caps: NetworkCapabilities) {
+                watchedAp = (caps.transportInfo as? WifiInfo)?.toConnectedAp()
+            }
+            override fun onLost(network: Network) { watchedAp = null }
+        }
+        val request = NetworkRequest.Builder().addTransportType(NetworkCapabilities.TRANSPORT_WIFI).build()
+        try {
+            connectivityManager.registerNetworkCallback(request, callback)
+            watchCallback = callback
+        } catch (_: SecurityException) { /* permission revoked meanwhile; retried on the next call */ }
+    }
+
+    fun stopConnectionWatch() {
+        watchCallback?.let { try { connectivityManager.unregisterNetworkCallback(it) } catch (_: IllegalArgumentException) {} }
+        watchCallback = null
+        watchedAp = null
+    }
+
     /**
      * Live RSSI of the access point the phone is currently connected to.
      * This is NOT subject to scan throttling, so it is the best source for
@@ -58,12 +101,20 @@ class WifiScanner(context: Context) {
      */
     @Suppress("DEPRECATION")
     fun connectedAp(): ConnectedAp? = try {
-        val info = wifiManager.connectionInfo
-        val bssid = info?.bssid
-        if (info == null || bssid.isNullOrBlank() || bssid == "02:00:00:00:00:00") null
-        else ConnectedAp(bssid, info.ssid.orEmpty().trim('"'), info.rssi)
+        if (Build.VERSION.SDK_INT >= 31) {
+            startConnectionWatch()
+            watchedAp
+        } else {
+            wifiManager.connectionInfo?.toConnectedAp()
+        }
     } catch (_: SecurityException) {
         null
+    }
+
+    private fun WifiInfo.toConnectedAp(): ConnectedAp? {
+        val id = bssid
+        return if (id.isNullOrBlank() || id == "02:00:00:00:00:00") null
+        else ConnectedAp(id, ssid.orEmpty().trim('"'), rssi)
     }
 
     @Suppress("DEPRECATION")
@@ -97,5 +148,17 @@ class WifiScanner(context: Context) {
             channelWidthMhz = widthMhz,
             centerFreqMhz = center
         )
+    }
+
+    companion object {
+        /** Runtime permissions needed to read Wi-Fi scan results and the connected AP on this Android version. */
+        fun requiredPermissions(): Array<String> =
+            if (Build.VERSION.SDK_INT >= 33)
+                arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.NEARBY_WIFI_DEVICES)
+            else arrayOf(Manifest.permission.ACCESS_FINE_LOCATION)
+
+        fun hasPermissions(context: Context): Boolean = requiredPermissions().all {
+            ContextCompat.checkSelfPermission(context, it) == PackageManager.PERMISSION_GRANTED
+        }
     }
 }
