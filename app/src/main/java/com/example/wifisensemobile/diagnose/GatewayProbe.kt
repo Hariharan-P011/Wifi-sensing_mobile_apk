@@ -17,6 +17,7 @@ interface GatewayProbe { suspend fun run(): GatewayStats? }
  */
 class AndroidGatewayProbe(private val scanner: WifiScanner) : GatewayProbe {
     override suspend fun run(): GatewayStats? = withContext(Dispatchers.IO) {
+        if (!com.example.wifisensemobile.BuildConfig.CLOUD) return@withContext null       // the offline flavour has no INTERNET permission: sockets and ping are refused
         val net = scanner.wifiNetwork() ?: return@withContext null
         val ip = scanner.gatewayOf(net)?.hostAddress ?: return@withContext null
         ping(ip) ?: listOf(53, 80).firstNotNullOfOrNull { tcp(net, ip, it) }

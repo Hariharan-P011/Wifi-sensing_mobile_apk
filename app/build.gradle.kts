@@ -6,8 +6,15 @@ plugins {
     id("io.github.takahirom.roborazzi")
 }
 
-// Optional cloud: the plugin only runs when the (gitignored) config file is present; without it the app builds and shows "Cloud not set up in this build".
-if (file("google-services.json").exists()) apply(plugin = "com.google.gms.google-services")
+// Optional cloud (the `cloud` flavour only): the plugin runs only when the (gitignored) config file is present; without it the cloud build
+// still compiles and shows "Cloud not set up in this build". The `offline` flavour has no Firebase code, keys or INTERNET permission.
+if (file("src/cloud/google-services.json").exists()) {
+    apply(plugin = "com.google.gms.google-services")
+    // The offline variants have no google-services.json by design.
+    extensions.configure<com.google.gms.googleservices.GoogleServicesPlugin.GoogleServicesPluginConfig> {
+        missingGoogleServicesStrategy = com.google.gms.googleservices.GoogleServicesPlugin.MissingGoogleServicesStrategy.IGNORE
+    }
+}
 
 android {
     namespace = "com.example.wifisensemobile"
@@ -20,6 +27,14 @@ android {
         targetSdk = 36
         versionCode = 3
         versionName = "2.0.0-alpha01"
+    }
+
+    flavorDimensions += "distribution"
+    productFlavors {
+        // Default: nothing leaves the phone. No Firebase, no INTERNET permission (so no router ping / TCP test in Diagnose).
+        create("offline") { dimension = "distribution"; isDefault = true; buildConfigField("boolean", "CLOUD", "false") }
+        // Optional account, encrypted backup/sync and share links through Firebase (docs/CLOUD_SETUP.md).
+        create("cloud") { dimension = "distribution"; buildConfigField("boolean", "CLOUD", "true") }
     }
 
     // Release signing: only when all four values are given (gradle properties or environment). No key in the repo.
@@ -46,6 +61,7 @@ android {
 
     buildFeatures {
         compose = true
+        buildConfig = true
     }
 
     compileOptions {
@@ -96,11 +112,11 @@ dependencies {
     // The Play services libraries pull in an old Fragment; ActivityResult (permission prompts) needs 1.3 or newer.
     implementation("androidx.fragment:fragment:1.8.9")
 
-    // Optional cloud (Firebase). Only active when the build has google-services.json; see docs/CLOUD_SETUP.md.
-    implementation(platform("com.google.firebase:firebase-bom:34.19.0"))
-    implementation("com.google.firebase:firebase-auth")
-    implementation("com.google.firebase:firebase-firestore")
-    implementation("com.google.firebase:firebase-storage")
+    // Optional cloud (Firebase): only in the `cloud` flavour, active when it has src/cloud/google-services.json; see docs/CLOUD_SETUP.md.
+    "cloudImplementation"(platform("com.google.firebase:firebase-bom:34.19.0"))
+    "cloudImplementation"("com.google.firebase:firebase-auth")
+    "cloudImplementation"("com.google.firebase:firebase-firestore")
+    "cloudImplementation"("com.google.firebase:firebase-storage")
 
     implementation("androidx.work:work-runtime-ktx:2.10.5")
     implementation("androidx.room:room-runtime:2.8.3")

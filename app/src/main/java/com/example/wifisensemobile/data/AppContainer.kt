@@ -42,8 +42,8 @@ class AppContainer(context: Context) {
             { scanRepository.connectedRssi(it) }, { scanRepository.readHotspotRssi(it)?.point }, PrefsCalibrationStore(prefs),
             id, android.os.Build.MODEL.take(40), version) { MeshService.setRunning(appContext, it) }
     }
-    /** Optional cloud: the Firebase backend when this build has google-services.json, else a stub that says "not set up". */
-    val cloud: com.example.wifisensemobile.cloud.CloudBackend by lazy { com.example.wifisensemobile.cloud.FirebaseCloud.createOrNull(appContext) ?: com.example.wifisensemobile.cloud.NoCloud }
+    /** Optional cloud: Firebase in the cloud flavour when it has google-services.json, else a stub that says "not set up" / "not available" (see CloudFactory per flavour). */
+    val cloud: com.example.wifisensemobile.cloud.CloudBackend by lazy { com.example.wifisensemobile.cloud.CloudFactory.create(appContext) }
     val cloudController by lazy {
         com.example.wifisensemobile.cloud.CloudController(
             cloud, com.example.wifisensemobile.cloud.KeystoreKeyVault(appContext), com.example.wifisensemobile.cloud.SharedCloudPrefs(appContext),

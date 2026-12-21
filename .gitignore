@@ -19,3 +19,4 @@ tools/devices.local
 
 # Firebase config for the optional cloud build (never commit)
 /app/google-services.json
+/app/src/cloud/google-services.json

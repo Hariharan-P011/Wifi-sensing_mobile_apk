@@ -17,6 +17,7 @@ enum class KeyState { NONE, NEEDS_CREATE, NEEDS_UNLOCK, READY }
 /** Everything the Settings cloud section shows. Plain data, so screenshot tests can drive it with fakes. */
 data class CloudUiState(
     val configured: Boolean = false,
+    val unavailableText: String = "Cloud not set up in this build",
     val email: String? = null,
     val keyState: KeyState = KeyState.NONE,
     val backup: Boolean = true, val sync: Boolean = true, val photos: Boolean = false, val diagnoses: Boolean = false, val periodic: Boolean = false,
@@ -39,7 +40,7 @@ class CloudController(
     private val schedule: (Boolean) -> Unit = {}
 ) {
     private val _state = MutableStateFlow(
-        CloudUiState(configured = backend.configured, backup = prefs.backup, sync = prefs.sync, photos = prefs.photos, diagnoses = prefs.diagnoses, periodic = prefs.periodic, lastSync = prefs.lastSyncText)
+        CloudUiState(configured = backend.configured, unavailableText = backend.unavailableText, backup = prefs.backup, sync = prefs.sync, photos = prefs.photos, diagnoses = prefs.diagnoses, periodic = prefs.periodic, lastSync = prefs.lastSyncText)
     )
     val state: StateFlow<CloudUiState> = _state.asStateFlow()
 

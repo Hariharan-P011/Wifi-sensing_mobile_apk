@@ -51,7 +51,7 @@ enum class CloudPanel { NONE, DELETE }
 fun CloudSection(state: CloudUiState, actions: CloudActions = CloudActions(), initialPanel: CloudPanel = CloudPanel.NONE) {
     Panel("Cloud backup & sync (optional)") {
         if (!state.configured) {
-            Text("Cloud not set up in this build")
+            Text(state.unavailableText)
             Hint("Everything stays on this phone.")
             return@Panel
         }

@@ -54,7 +54,7 @@ class SharedSurveyViewModel(private val backend: CloudBackend) : ViewModel() {
         _state.value = SharedViewState.Loading
         val link = ShareLink.parse(url)
         if (link == null) { _state.value = SharedViewState.Failed("This link is not valid."); return }
-        if (!backend.configured) { _state.value = SharedViewState.Failed("Cloud not set up in this build, so this link cannot be opened."); return }
+        if (!backend.configured) { _state.value = SharedViewState.Failed("${backend.unavailableText}, so this link cannot be opened."); return }
         viewModelScope.launch {
             _state.value = try {
                 val sealed = backend.getShared(link.objectId) ?: return@launch run { _state.value = SharedViewState.Failed("This shared survey was not found. It may have been deleted.") }
