@@ -144,12 +144,13 @@ class SurveyRepository(private val db: WifiDatabase) {
             hotspotX = sv.hotspotX, hotspotY = sv.hotspotY, hotspotSsid = sv.hotspotSsid, hotspotBssid = sv.hotspotBssid,
             createdAt = sv.createdAt, floor = sv.floor, backdropMPerPx = sv.backdropMPerPx, backdropAlpha = sv.backdropAlpha,
             backdropOffsetX = sv.backdropOffsetX, backdropOffsetY = sv.backdropOffsetY, backdropRotationDeg = sv.backdropRotationDeg,
-            shapes = dao.shapes(sv.id).map { BundleShape(it.kind, it.material, it.points) },
+            shapes = dao.shapes(sv.id).map { BundleShape(it.kind, it.material, it.points, it.name, it.important) },
             walls = dao.walls(sv.id).map { BundleWall(it.x1, it.y1, it.x2, it.y2, it.material) },
             points = dao.points(sv.id).map { p ->
                 BundlePoint(p.x, p.y, p.rssi, p.recordedAt, p.deviceId, p.sessionId, p.bssid, p.band, p.source, p.sampleCount, p.stdDev, p.z,
                     readings[p.id].orEmpty().map { BundleReading(it.bssid, it.ssid, it.band, it.rssi, it.frequencyMhz, it.widthMhz) })
-            }
+            },
+            routerMovable = sv.routerMovable, cablePossible = sv.cablePossible
         )
         return bundle to sv.backdropFile
     }
@@ -167,10 +168,10 @@ class SurveyRepository(private val db: WifiDatabase) {
             hotspotSsid = b.hotspotSsid, hotspotBssid = b.hotspotBssid, createdAt = b.createdAt, floor = b.floor,
             backdropFile = file, backdropMPerPx = b.backdropMPerPx, backdropAlpha = b.backdropAlpha,
             backdropOffsetX = b.backdropOffsetX, backdropOffsetY = b.backdropOffsetY, backdropRotationDeg = b.backdropRotationDeg, syncId = b.syncId, updatedAt = b.updatedAt,
-            routerMovable = old?.routerMovable, cablePossible = old?.cablePossible      // answers are not synced; keep this phone's
+            routerMovable = b.routerMovable ?: old?.routerMovable, cablePossible = b.cablePossible ?: old?.cablePossible      // an older bundle carries no answers: keep this phone's
         ))   // REPLACE keeps the old row id
         dao.deleteReadings(id); dao.deletePoints(id); dao.deleteWalls(id); dao.deleteShapes(id)
-        dao.insertShapes(b.shapes.map { PlanShapeEntity(surveyId = id, kind = it.kind, material = it.material, points = it.points) })
+        dao.insertShapes(b.shapes.map { PlanShapeEntity(surveyId = id, kind = it.kind, material = it.material, points = it.points, name = it.name?.trim()?.take(40)?.ifBlank { null }, important = it.important) })
         dao.insertWalls(b.walls.map { SurveyWallEntity(surveyId = id, x1 = it.x1, y1 = it.y1, x2 = it.x2, y2 = it.y2, material = it.material) })
         for (p in b.points) {
             val pid = dao.insertPoint(SurveyPointEntity(surveyId = id, x = p.x, y = p.y, rssi = p.rssi, recordedAt = p.recordedAt, deviceId = p.deviceId, sessionId = p.sessionId,
