@@ -476,7 +476,7 @@ private fun LayerView(vm: MapViewModel, s0: SurveyUiState, room: Room, need: Int
             Hint("Colour shows which AP is strongest; brighter means a stronger signal. Other APs are interpolated from their own readings only.")
         }
         showSd -> {
-            ScaleLegend(listOf(uncertaintyColor(0.0), uncertaintyColor(3.0), uncertaintyColor(6.0)), "0 dB (measured)", "±3", "±6+ dB (guess)")
+            ScaleLegend(listOf(uncertaintyColor(0.0), uncertaintyColor(3.0), uncertaintyColor(6.0)), "0 dB (measured)", "\u00b13", "\u00b16+ dB (guess)")
             Hint("How far the estimate may be off (one standard deviation). It is 0 at your readings and grows away from them: measure in the red areas to firm the map up.")
         }
         showInterf -> {
