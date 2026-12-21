@@ -160,6 +160,29 @@ class MigrationTest {
         } finally { db.close() }
     }
 
+    /** v8 photo placement: existing surveys keep the old top-left placement (offset 0, rotation 0) and a new placement round-trips. */
+    @Test
+    fun v8SurveysGetNeutralPhotoPlacementAndPlacementIsStored() {
+        val ctx = ApplicationProvider.getApplicationContext<Context>()
+        createDb(ctx, 8).apply {
+            execSQL("INSERT INTO surveys (id,name,widthM,lengthM,hotspotX,hotspotY,hotspotSsid,hotspotBssid,createdAt,floor,backdropFile,backdropMPerPx,backdropAlpha,syncId,updatedAt) VALUES (1,'A',4.0,3.0,1.0,1.0,'Net','aa',1111,0,'p.jpg',0.02,0.5,'s1',1111)")
+            version = 8
+            close()
+        }
+        val db = openLatest(ctx)
+        try {
+            runBlocking {
+                val dao = db.surveyDao()
+                val s = dao.survey(1)!!
+                assertEquals(0.0, s.backdropOffsetX, 0.0); assertEquals(0.0, s.backdropOffsetY, 0.0); assertEquals(0.0, s.backdropRotationDeg, 0.0)
+                assertEquals("p.jpg", s.backdropFile); assertEquals(0.02, s.backdropMPerPx!!, 0.0)
+                dao.setBackdrop(1, "p.jpg", 0.03, 0.5, 1.5, -2.0, 30.0)
+                val t = dao.survey(1)!!
+                assertEquals(1.5, t.backdropOffsetX, 0.0); assertEquals(-2.0, t.backdropOffsetY, 0.0); assertEquals(30.0, t.backdropRotationDeg, 0.0)
+            }
+        } finally { db.close() }
+    }
+
     /** Builds a database of the exported schema [version] (createSql of every entity), ready to be opened by Room. */
     private fun createDb(ctx: Context, version: Int): SQLiteDatabase {
         val dbFile = ctx.getDatabasePath(DB)
@@ -178,7 +201,7 @@ class MigrationTest {
     }
 
     private fun openLatest(ctx: Context) = Room.databaseBuilder(ctx, WifiDatabase::class.java, DB)
-        .addMigrations(WifiDatabase.MIGRATION_2_3, WifiDatabase.MIGRATION_3_4, WifiDatabase.MIGRATION_4_5, WifiDatabase.MIGRATION_5_6, WifiDatabase.MIGRATION_6_7, WifiDatabase.MIGRATION_7_8)
+        .addMigrations(WifiDatabase.MIGRATION_2_3, WifiDatabase.MIGRATION_3_4, WifiDatabase.MIGRATION_4_5, WifiDatabase.MIGRATION_5_6, WifiDatabase.MIGRATION_6_7, WifiDatabase.MIGRATION_7_8, WifiDatabase.MIGRATION_8_9)
         .allowMainThreadQueries()
         .build()
 

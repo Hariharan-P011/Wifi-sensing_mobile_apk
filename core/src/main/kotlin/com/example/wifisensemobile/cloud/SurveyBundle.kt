@@ -14,6 +14,7 @@ data class SurveyBundle(
     val hotspotX: Double, val hotspotY: Double, val hotspotSsid: String, val hotspotBssid: String,
     val createdAt: Long, val floor: Int = 0,
     val backdropMPerPx: Double? = null, val backdropAlpha: Double = 0.5,
+    val backdropOffsetX: Double = 0.0, val backdropOffsetY: Double = 0.0, val backdropRotationDeg: Double = 0.0,
     val shapes: List<BundleShape> = emptyList(),
     val walls: List<BundleWall> = emptyList(),
     val points: List<BundlePoint> = emptyList(),

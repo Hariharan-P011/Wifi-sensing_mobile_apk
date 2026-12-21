@@ -159,7 +159,8 @@ private fun LazyListScope.planStep(vm: MapViewModel, s: SurveyUiState, saved: Li
     item {
         Panel("Floor plan") {
             val photo = remember(s.backdrop?.file) { s.backdrop?.file?.let { vm.backdropBitmap(it) }?.asImageBitmap() }
-            PlanEditorPanel(s.editor, vm::editPlan, backdrop = photo?.let { BackdropLayer(it, s.backdrop?.mPerPx, (s.backdrop?.alpha ?: 0.5).toFloat()) })
+            PlanEditorPanel(s.editor, vm::editPlan, backdrop = photo?.let { BackdropLayer(it, s.backdrop!!.pose(), s.backdrop.alpha.toFloat()) },
+                align = if (s.aligningPhoto) PhotoAlign(vm::alignBackdrop, vm::commitBackdropAlign) else null)
             s.fieldError?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
             Row(horizontalArrangement = Arrangement.spacedBy(Dimens.s), modifier = Modifier.fillMaxWidth()) {
                 if (s.planReturn) OutlinedButton(onClick = vm::cancelPlanEdit) { Text("Cancel") }
@@ -205,12 +206,16 @@ private fun BackdropPanel(vm: MapViewModel, s: SurveyUiState) {
             }
             if (s.backdrop != null) {
                 OutlinedButton(onClick = vm::startBackdropScale) { Text("Set scale") }
+                if (s.aligningPhoto) Button(onClick = { vm.setAligningPhoto(false) }) { Text("Done aligning") }
+                else OutlinedButton(onClick = { vm.setAligningPhoto(true) }) { Text("Align photo") }
+                OutlinedButton(onClick = vm::resetBackdropAlign) { Text("Reset position") }
                 TextButton(onClick = vm::removeBackdrop) { Text("Remove", color = Danger) }
             }
         }
         s.backdrop?.let { b ->
             Text(if (b.mPerPx == null) "Scale not set yet: sizes are a rough guess. Set it before drawing rooms." else "Scale set: 1 px = ${"%.1f".format(b.mPerPx * 1000)} mm.",
                 style = MaterialTheme.typography.bodySmall, color = if (b.mPerPx == null) Amber else Muted)
+            if (s.aligningPhoto) Text("Aligning: drag to move the photo, pinch to scale it, twist two fingers to rotate it. The plan stays still.", style = MaterialTheme.typography.bodySmall, color = Amber)
             Text("Photo opacity", style = MaterialTheme.typography.labelMedium)
             Slider(
                 value = b.alpha.toFloat(), onValueChange = { vm.setBackdropAlpha(it.toDouble()) }, onValueChangeFinished = vm::commitBackdropAlpha,

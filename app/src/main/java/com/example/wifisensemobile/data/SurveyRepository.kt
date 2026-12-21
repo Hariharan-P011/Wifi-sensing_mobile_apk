@@ -6,6 +6,8 @@ import com.example.wifisensemobile.database.PlanShapeEntity
 import com.example.wifisensemobile.database.SurveyEntity
 import com.example.wifisensemobile.database.SyncTombstoneEntity
 import com.example.wifisensemobile.cloud.*
+import com.example.wifisensemobile.plan.BackdropPose
+import com.example.wifisensemobile.plan.BackdropScale
 import com.example.wifisensemobile.plan.Obstacle
 import com.example.wifisensemobile.plan.Opening
 import com.example.wifisensemobile.plan.Plan
@@ -28,8 +30,10 @@ import java.util.Locale
 
 data class SavedSurvey(val id: Long, val name: String, val widthM: Double, val lengthM: Double, val points: Int)
 
-/** The photo behind the plan: private file, metres per image pixel, opacity 0..1. */
-data class Backdrop(val file: String, val mPerPx: Double?, val alpha: Double)
+/** The photo behind the plan: private file, metres per image pixel, opacity 0..1, and where it sits ([pose] offset and rotation). */
+data class Backdrop(val file: String, val mPerPx: Double?, val alpha: Double, val offsetX: Double = 0.0, val offsetY: Double = 0.0, val rotationDeg: Double = 0.0) {
+    fun pose() = BackdropPose(Point2(offsetX, offsetY), rotationDeg, mPerPx ?: BackdropScale.DEFAULT_M_PER_PX)
+}
 
 data class LoadedSurvey(
     val name: String,
@@ -72,7 +76,7 @@ class SurveyRepository(private val db: WifiDatabase) {
             )
         )
         if (id != null) { dao.setSize(surveyId, room.widthM, room.lengthM); dao.touch(surveyId, System.currentTimeMillis()) }
-        dao.setBackdrop(surveyId, backdrop?.file, backdrop?.mPerPx, backdrop?.alpha ?: 0.5)
+        dao.setBackdrop(surveyId, backdrop?.file, backdrop?.mPerPx, backdrop?.alpha ?: 0.5, backdrop?.offsetX ?: 0.0, backdrop?.offsetY ?: 0.0, backdrop?.rotationDeg ?: 0.0)
         dao.deleteReadings(surveyId)
         dao.deletePoints(surveyId)
         for (it in points) {
@@ -105,7 +109,7 @@ class SurveyRepository(private val db: WifiDatabase) {
         ).let { if (it.rooms.isEmpty()) it.copy(rooms = Plan.rectangle(sv.widthM, sv.lengthM).rooms) else it }   // defensive: never a plan without rooms
         val readings = dao.readings(id).groupBy { it.pointId }
         return LoadedSurvey(
-            sv.name, plan, sv.backdropFile?.let { Backdrop(it, sv.backdropMPerPx, sv.backdropAlpha) },
+            sv.name, plan, sv.backdropFile?.let { Backdrop(it, sv.backdropMPerPx, sv.backdropAlpha, sv.backdropOffsetX, sv.backdropOffsetY, sv.backdropRotationDeg) },
             Point2(sv.hotspotX, sv.hotspotY), sv.hotspotSsid, sv.hotspotBssid,
             dao.points(id).map {
                 SurveyPoint(it.x, it.y, it.rssi, it.stdDev, it.sampleCount, it.source, it.bssid, it.band,
@@ -133,6 +137,7 @@ class SurveyRepository(private val db: WifiDatabase) {
             syncId = sv.syncId, updatedAt = sv.updatedAt, name = sv.name, widthM = sv.widthM, lengthM = sv.lengthM,
             hotspotX = sv.hotspotX, hotspotY = sv.hotspotY, hotspotSsid = sv.hotspotSsid, hotspotBssid = sv.hotspotBssid,
             createdAt = sv.createdAt, floor = sv.floor, backdropMPerPx = sv.backdropMPerPx, backdropAlpha = sv.backdropAlpha,
+            backdropOffsetX = sv.backdropOffsetX, backdropOffsetY = sv.backdropOffsetY, backdropRotationDeg = sv.backdropRotationDeg,
             shapes = dao.shapes(sv.id).map { BundleShape(it.kind, it.material, it.points) },
             walls = dao.walls(sv.id).map { BundleWall(it.x1, it.y1, it.x2, it.y2, it.material) },
             points = dao.points(sv.id).map { p ->
@@ -154,7 +159,8 @@ class SurveyRepository(private val db: WifiDatabase) {
         val id = dao.upsertSurvey(SurveyEntity(
             id = old?.id ?: 0, name = b.name, widthM = b.widthM, lengthM = b.lengthM, hotspotX = b.hotspotX, hotspotY = b.hotspotY,
             hotspotSsid = b.hotspotSsid, hotspotBssid = b.hotspotBssid, createdAt = b.createdAt, floor = b.floor,
-            backdropFile = file, backdropMPerPx = b.backdropMPerPx, backdropAlpha = b.backdropAlpha, syncId = b.syncId, updatedAt = b.updatedAt
+            backdropFile = file, backdropMPerPx = b.backdropMPerPx, backdropAlpha = b.backdropAlpha,
+            backdropOffsetX = b.backdropOffsetX, backdropOffsetY = b.backdropOffsetY, backdropRotationDeg = b.backdropRotationDeg, syncId = b.syncId, updatedAt = b.updatedAt
         ))   // REPLACE keeps the old row id
         dao.deleteReadings(id); dao.deletePoints(id); dao.deleteWalls(id); dao.deleteShapes(id)
         dao.insertShapes(b.shapes.map { PlanShapeEntity(surveyId = id, kind = it.kind, material = it.material, points = it.points) })

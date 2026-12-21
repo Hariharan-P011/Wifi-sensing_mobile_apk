@@ -7,6 +7,7 @@ import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.calculateCentroid
 import androidx.compose.foundation.gestures.calculatePan
+import androidx.compose.foundation.gestures.calculateRotation
 import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -59,6 +60,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
@@ -72,8 +74,11 @@ import com.example.wifisensemobile.plan.ShapeKind
 import kotlin.math.max
 import kotlin.math.min
 
-/** A photo shown under the plan: [mPerPx] metres per image pixel (null until the scale is set), [alpha] 0..1. */
-class BackdropLayer(val image: ImageBitmap, val mPerPx: Double?, val alpha: Float)
+/** A photo shown under the plan: [pose] says where it sits, how it is turned and its metres per image pixel; [alpha] 0..1. */
+/** Align mode: [onGesture] gets the centre of the fingers, zoom, clockwise degrees and pan, all in plan metres; [onEnd] when the fingers lift. */
+class PhotoAlign(val onGesture: (around: Point2, zoom: Double, rotateDeg: Double, panM: Point2) -> Unit, val onEnd: () -> Unit)
+
+class BackdropLayer(val image: ImageBitmap, val pose: com.example.wifisensemobile.plan.BackdropPose, val alpha: Float)
 
 /** Pan and zoom of the editor canvas: screen = metres * [scale] + [offset]. */
 private data class ViewXf(val scale: Float, val offset: Offset) {
@@ -102,7 +107,7 @@ private fun fit(plan: com.example.wifisensemobile.plan.Plan, size: IntSize): Vie
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun PlanEditorPanel(state: EditorState, onEdit: ((EditorState) -> EditorState) -> EditorState, backdrop: BackdropLayer? = null, modifier: Modifier = Modifier) {
+fun PlanEditorPanel(state: EditorState, onEdit: ((EditorState) -> EditorState) -> EditorState, backdrop: BackdropLayer? = null, align: PhotoAlign? = null, modifier: Modifier = Modifier) {
     var canvasSize by remember { mutableStateOf(IntSize.Zero) }
     var view by remember { mutableStateOf<ViewXf?>(null) }
     // Fit once when the canvas is measured; after that only the user's pan/zoom changes the view.
@@ -131,6 +136,7 @@ fun PlanEditorPanel(state: EditorState, onEdit: ((EditorState) -> EditorState) -
     val onEditNow = rememberUpdatedState(onEdit)
     val xfNow = rememberUpdatedState(xf)
     val tolPx = with(density) { 24.dp.toPx() }
+    val alignNow = rememberUpdatedState(align)
     Canvas(
         modifier.fillMaxWidth().height(340.dp).clipToBounds()      // zoomed drawing must not spill over the controls
             .semantics { contentDescription = "Floor plan editor. ${state.plan.rooms.size} room(s), ${state.plan.derivedWalls().size} wall segment(s)." }
@@ -138,6 +144,18 @@ fun PlanEditorPanel(state: EditorState, onEdit: ((EditorState) -> EditorState) -
             .pointerInput(Unit) {
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false)
+                    alignNow.value?.let { al ->            // aligning the photo: any number of fingers move, pinch and turn it
+                        do {
+                            val ev = awaitPointerEvent()
+                            val x = xfNow.value
+                            val pan = ev.calculatePan()
+                            if (pan != Offset.Zero || ev.calculateZoom() != 1f || ev.calculateRotation() != 0f)
+                                al.onGesture(x.toWorld(ev.calculateCentroid()), ev.calculateZoom().toDouble(), ev.calculateRotation().toDouble(), Point2((pan.x / x.scale).toDouble(), (pan.y / x.scale).toDouble()))
+                            ev.changes.forEach { it.consume() }
+                        } while (ev.changes.any { it.pressed })
+                        al.onEnd()
+                        return@awaitEachGesture
+                    }
                     val slop = viewConfiguration.touchSlop
                     var moved = false; var multi = false; var claimed = false
                     do {
@@ -171,10 +189,13 @@ fun PlanEditorPanel(state: EditorState, onEdit: ((EditorState) -> EditorState) -
     ) {
         drawRect(PlanBackground)
         backdrop?.let { b ->
-            val mpp = b.mPerPx ?: com.example.wifisensemobile.plan.BackdropScale.DEFAULT_M_PER_PX   // unscaled photo: a rough size until the scale is set
+            val mpp = b.pose.mPerPx               // unscaled photo: the default (a rough size) until the scale is set
             val wPx = (b.image.width * mpp * xf.scale).toInt().coerceAtLeast(1)
             val hPx = (b.image.height * mpp * xf.scale).toInt().coerceAtLeast(1)
-            drawImage(b.image, dstOffset = IntOffset(xf.offset.x.toInt(), xf.offset.y.toInt()), dstSize = IntSize(wPx, hPx), alpha = b.alpha)
+            val o = xf.toScreen(b.pose.offset)
+            withTransform({ translate(o.x, o.y); rotate(b.pose.rotationDeg.toFloat(), Offset.Zero) }) {
+                drawImage(b.image, dstOffset = IntOffset.Zero, dstSize = IntSize(wPx, hPx), alpha = b.alpha)
+            }
         }
         drawGrid(xf)
         drawPlan(state.plan, xf::toScreen, state.selection, fillAlpha = if (backdrop != null) 0.3f else 1f)   // let the photo show through the rooms

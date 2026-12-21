@@ -73,6 +73,11 @@ class PlanScreenshotTest {
 
     private fun withScaleTaps() = twoRooms().withTool(PlanTool.SCALE).tap(p(0.0, 0.0), 0.2).tap(p(5.0, 0.0), 0.2)
 
-    @Test fun backdropLight() = shot("plan-backdrop", false) { PlanEditorPanel(withScaleTaps(), { f -> f(withScaleTaps()) }, backdrop = BackdropLayer(photo(), 0.01, 0.6f)) }
-    @Test fun backdropDark() = shot("plan-backdrop", true) { PlanEditorPanel(withScaleTaps(), { f -> f(withScaleTaps()) }, backdrop = BackdropLayer(photo(), 0.01, 0.6f)) }
+    @Test fun backdropLight() = shot("plan-backdrop", false) { PlanEditorPanel(withScaleTaps(), { f -> f(withScaleTaps()) }, backdrop = BackdropLayer(photo(), com.example.wifisensemobile.plan.BackdropPose(), 0.6f)) }
+    @Test fun backdropDark() = shot("plan-backdrop", true) { PlanEditorPanel(withScaleTaps(), { f -> f(withScaleTaps()) }, backdrop = BackdropLayer(photo(), com.example.wifisensemobile.plan.BackdropPose(), 0.6f)) }
+
+    /** The same photo moved by 1 m / 0.5 m and turned 12 degrees by the user's alignment; the plan stays put. */
+    @Test fun backdropAlignedLight() = shot("plan-backdrop-aligned", false) {
+        PlanEditorPanel(twoRooms(), { f -> f(twoRooms()) }, backdrop = BackdropLayer(photo(), com.example.wifisensemobile.plan.BackdropPose(p(1.0, 0.5), 12.0, 0.01), 0.6f))
+    }
 }

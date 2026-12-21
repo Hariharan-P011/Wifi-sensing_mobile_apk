@@ -20,6 +20,7 @@ import com.example.wifisensemobile.heatmap.WifiStandard
 import com.example.wifisensemobile.data.Backdrop
 import com.example.wifisensemobile.data.BackdropFiles
 import com.example.wifisensemobile.data.NoBackdropFiles
+import com.example.wifisensemobile.plan.BackdropPose
 import com.example.wifisensemobile.plan.BackdropScale
 import com.example.wifisensemobile.plan.PlanTool
 import kotlinx.coroutines.Dispatchers
@@ -103,6 +104,8 @@ data class SurveyUiState(
     val editor: EditorState = EditorState(),
     /** Photo behind the plan (private file, scale, opacity); null when none. */
     val backdrop: Backdrop? = null,
+    /** Align mode: gestures on the editor canvas move, scale and rotate the photo instead of editing the plan. */
+    val aligningPhoto: Boolean = false,
     /** The plan was opened from the Measure step: confirming goes back there and keeps the readings. */
     val planReturn: Boolean = false,
     val room: Room? = null,
@@ -280,12 +283,31 @@ class MapViewModel(
 
     fun removeBackdrop() {
         _survey.value.backdrop?.let { backdrops.delete(it.file) }
-        _survey.update { it.copy(backdrop = null, editor = it.editor.withTool(PlanTool.SELECT)) }
+        _survey.update { it.copy(backdrop = null, aligningPhoto = false, editor = it.editor.withTool(PlanTool.SELECT)) }
+        persistIfSaved()
+    }
+
+    fun setAligningPhoto(on: Boolean) = _survey.update { it.copy(aligningPhoto = on && it.backdrop != null) }
+
+    /** One touch gesture while aligning (see [BackdropPose.gesture]); [aroundM] and [panM] are plan metres. */
+    fun alignBackdrop(aroundM: Point2, zoom: Double, rotateDeg: Double, panM: Point2) {
+        _survey.update { s ->
+            val b = s.backdrop ?: return@update s
+            val p = b.pose().gesture(aroundM, zoom, rotateDeg, panM)
+            s.copy(backdrop = b.copy(mPerPx = p.mPerPx, offsetX = p.offset.x, offsetY = p.offset.y, rotationDeg = p.rotationDeg))
+        }
+    }
+
+    fun commitBackdropAlign() = persistIfSaved()
+
+    /** Puts the photo back at the plan's top-left, unrotated (its scale is kept). */
+    fun resetBackdropAlign() {
+        _survey.update { s -> s.copy(backdrop = s.backdrop?.copy(offsetX = 0.0, offsetY = 0.0, rotationDeg = 0.0)) }
         persistIfSaved()
     }
 
     /** Starts the two-tap scale measurement on the photo. */
-    fun startBackdropScale() = editPlan { it.withTool(PlanTool.SCALE) }
+    fun startBackdropScale() { setAligningPhoto(false); editPlan { it.withTool(PlanTool.SCALE) } }
 
     /** The two tapped points are [realM] metres apart in the room: rescale the photo to match. */
     fun applyBackdropScale(realM: Double) {

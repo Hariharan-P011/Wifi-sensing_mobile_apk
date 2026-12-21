@@ -46,7 +46,11 @@ data class SurveyEntity(
     @ColumnInfo(defaultValue = "0.5") val backdropAlpha: Double = 0.5,
     /** v8, optional cloud: a random id that is the same on every phone, and the time of the last change (last write wins). */
     @ColumnInfo(defaultValue = "''") val syncId: String = "",
-    @ColumnInfo(defaultValue = "0") val updatedAt: Long = 0
+    @ColumnInfo(defaultValue = "0") val updatedAt: Long = 0,
+    /** v9: where the photo sits (user alignment): its top-left corner in plan metres and its clockwise turn in degrees. */
+    @ColumnInfo(defaultValue = "0") val backdropOffsetX: Double = 0.0,
+    @ColumnInfo(defaultValue = "0") val backdropOffsetY: Double = 0.0,
+    @ColumnInfo(defaultValue = "0") val backdropRotationDeg: Double = 0.0
 )
 
 /** v8: a deleted survey's id, kept so the deletion can reach the cloud and the user's other phones. */
@@ -217,8 +221,8 @@ interface SurveyDao {
     @Query("DELETE FROM plan_shapes WHERE surveyId = :id")
     suspend fun deleteShapes(id: Long)
 
-    @Query("UPDATE surveys SET backdropFile = :file, backdropMPerPx = :mPerPx, backdropAlpha = :alpha WHERE id = :id")
-    suspend fun setBackdrop(id: Long, file: String?, mPerPx: Double?, alpha: Double)
+    @Query("UPDATE surveys SET backdropFile = :file, backdropMPerPx = :mPerPx, backdropAlpha = :alpha, backdropOffsetX = :offsetX, backdropOffsetY = :offsetY, backdropRotationDeg = :rotationDeg WHERE id = :id")
+    suspend fun setBackdrop(id: Long, file: String?, mPerPx: Double?, alpha: Double, offsetX: Double, offsetY: Double, rotationDeg: Double)
 
     @Query("UPDATE surveys SET widthM = :w, lengthM = :l WHERE id = :id")
     suspend fun setSize(id: Long, w: Double, l: Double)
@@ -234,7 +238,7 @@ data class PointCount(val surveyId: Long, val count: Int)
 
 @Database(
     entities = [WifiScanEntity::class, SurveyEntity::class, SurveyPointEntity::class, SurveyWallEntity::class, PointReadingEntity::class, PlanShapeEntity::class, DiagnosisEntity::class, SyncTombstoneEntity::class],
-    version = 8,
+    version = 9,
     exportSchema = true
 )
 abstract class WifiDatabase : RoomDatabase() {
@@ -313,6 +317,15 @@ abstract class WifiDatabase : RoomDatabase() {
             }
         }
 
+        /** Photo alignment: offset and rotation of the backdrop (0 = the old top-left placement). */
+        val MIGRATION_8_9 = object : Migration(8, 9) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE surveys ADD COLUMN backdropOffsetX REAL NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE surveys ADD COLUMN backdropOffsetY REAL NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE surveys ADD COLUMN backdropRotationDeg REAL NOT NULL DEFAULT 0")
+            }
+        }
+
         @Volatile private var instance: WifiDatabase? = null
 
         fun getInstance(context: Context): WifiDatabase =
@@ -321,7 +334,7 @@ abstract class WifiDatabase : RoomDatabase() {
                     context.applicationContext,
                     WifiDatabase::class.java,
                     "wifisense_mobile.db"
-                ).addMigrations(MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8).build().also { instance = it }
+                ).addMigrations(MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9).build().also { instance = it }
             }
     }
 }
