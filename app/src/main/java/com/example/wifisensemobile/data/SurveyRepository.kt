@@ -119,6 +119,8 @@ class SurveyRepository(private val db: WifiDatabase) {
         dao.deleteReadings(id); dao.deletePoints(id); dao.deleteWalls(id); dao.deleteShapes(id); dao.deleteSurvey(id)
     }
 
+    suspend fun syncIdOf(id: Long): String? = dao.survey(id)?.syncId?.takeIf { it.isNotEmpty() }
+
     // ---- cloud sync (see cloud/RoomLocalSurveys) ----
 
     suspend fun syncEntries(): List<LocalEntry> = dao.syncRows().map { LocalEntry(it.syncId, it.updatedAt, false) } + dao.tombstones().map { LocalEntry(it.syncId, it.deletedAt, true) }

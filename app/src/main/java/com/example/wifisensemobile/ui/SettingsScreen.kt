@@ -2,6 +2,9 @@ package com.example.wifisensemobile.ui
 
 import android.content.pm.PackageManager
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import com.example.wifisensemobile.cloud.CloudUiState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -29,9 +32,12 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 
 @Composable
-fun SettingsScreen(autoScan: Boolean, onAutoScan: (Boolean) -> Unit, onOpenDrone: () -> Unit, versionName: String = appVersion()) {
+fun SettingsScreen(
+    autoScan: Boolean, onAutoScan: (Boolean) -> Unit, onOpenDrone: () -> Unit, versionName: String = appVersion(),
+    cloud: CloudUiState = CloudUiState(), cloudActions: CloudActions = CloudActions()
+) {
     var showAbout by remember { mutableStateOf(false) }
-    Column(Modifier.fillMaxSize().padding(ScreenPadding), verticalArrangement = ScreenGap) {
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(ScreenPadding), verticalArrangement = ScreenGap) {
         ScreenTitle("Settings")
         Panel {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -43,13 +49,14 @@ fun SettingsScreen(autoScan: Boolean, onAutoScan: (Boolean) -> Unit, onOpenDrone
             }
         }
         Panel { SettingsRow("Drone watch (experimental)", "Looks for Wi-Fi links that resemble a drone.", onOpenDrone) }
+        CloudSection(cloud, cloudActions)
         Panel { SettingsRow("About", "Version $versionName", { showAbout = true }) }
     }
     if (showAbout) AlertDialog(
         onDismissRequest = { showAbout = false },
         confirmButton = { TextButton(onClick = { showAbout = false }) { Text("Close") } },
         title = { Text("Wi-Fi Sense") },
-        text = { Text("Version $versionName\n\nAnalyses nearby Wi-Fi. Everything stays on this phone.") }
+        text = { Text("Version $versionName\n\nAnalyses nearby Wi-Fi. Everything stays on this phone unless you turn on the optional cloud backup.") }
     )
 }
 

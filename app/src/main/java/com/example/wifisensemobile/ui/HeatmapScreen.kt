@@ -93,6 +93,8 @@ import com.example.wifisensemobile.viewmodel.SurveyUiState
 import com.example.wifisensemobile.viewmodel.MapViewModel
 import com.example.wifisensemobile.viewmodel.ExportUiState
 import com.example.wifisensemobile.viewmodel.ExportViewModel
+import com.example.wifisensemobile.viewmodel.ShareUiState
+import com.example.wifisensemobile.viewmodel.ShareViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
 @Composable
@@ -104,9 +106,14 @@ fun HeatmapScreen(
     banner: (@Composable () -> Unit)? = null,
     /** Results -> Export report; null hides it (previews and tests). */
     export: ExportViewModel? = null,
+    /** Results -> Share link (null, or cloud not ready, hides it). */
+    share: ShareViewModel? = null,
     onScan: () -> Unit
 ) {
     val exportState = export?.state?.collectAsStateWithLifecycle()?.value
+    val shareState = share?.state?.collectAsStateWithLifecycle()?.value ?: ShareUiState()
+    val cloudNow = share?.cloudState?.collectAsStateWithLifecycle()?.value
+    val cloudReady = cloudNow != null && cloudNow.configured && cloudNow.keyState == com.example.wifisensemobile.cloud.KeyState.READY
     LazyColumn(
         Modifier.fillMaxSize(), contentPadding = ScreenPadding, verticalArrangement = ScreenGap
     ) {
@@ -119,7 +126,7 @@ fun HeatmapScreen(
             SurveyStage.PLAN -> planStep(vm, survey, saved, onOpenMesh)
             SurveyStage.HOTSPOT -> hotspotStep(vm, scan, survey, onScan)
             SurveyStage.MEASURE -> measureStep(vm, survey, onOpenMesh)
-            SurveyStage.RESULTS -> resultsStep(vm, survey, export, exportState)
+            SurveyStage.RESULTS -> resultsStep(vm, survey, export, exportState, share, shareState, cloudReady)
         }
     }
 }
@@ -340,7 +347,7 @@ private fun NextSpotHints(s: SurveyUiState, next: Point2?) {
     }
 }
 
-private fun LazyListScope.resultsStep(vm: MapViewModel, s: SurveyUiState, export: ExportViewModel?, exportState: ExportUiState?) {
+private fun LazyListScope.resultsStep(vm: MapViewModel, s: SurveyUiState, export: ExportViewModel?, exportState: ExportUiState?, share: ShareViewModel?, shareState: ShareUiState, cloudReady: Boolean) {
     val room = s.room ?: return
     item {
         Panel("Signal map") {
@@ -356,6 +363,7 @@ private fun LazyListScope.resultsStep(vm: MapViewModel, s: SurveyUiState, export
         s.fit?.let { f -> item { ModelPanel(f) } }
         item { RecommendationsPanel(s) }
         if (export != null && exportState != null) item { ExportSection(export, s, exportState) }
+        if (share != null && cloudReady && s.savedSurveyId != null) item { SharePanel(shareState) { share.share(s.savedSurveyId) } }
     }
     item {
         Row(horizontalArrangement = Arrangement.spacedBy(Dimens.s), modifier = Modifier.fillMaxWidth()) {

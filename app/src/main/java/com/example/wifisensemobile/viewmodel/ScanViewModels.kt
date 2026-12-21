@@ -16,7 +16,7 @@ class DroneViewModel(private val scans: ScanRepository) : ViewModel() {
     fun setAutoScan(on: Boolean) = scans.setAutoScan(on)
 }
 
-class SettingsViewModel(private val scans: ScanRepository) : ViewModel() {
+class SettingsViewModel(private val scans: ScanRepository, val cloud: com.example.wifisensemobile.cloud.CloudController) : ViewModel() {
     val scan: StateFlow<ScanUiState> = scans.state
     fun setAutoScan(on: Boolean) = scans.setAutoScan(on)
 }

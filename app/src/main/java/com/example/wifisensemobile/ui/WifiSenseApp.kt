@@ -16,6 +16,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -49,7 +50,14 @@ private const val MESH_JOIN = "map/mesh/join"
 
 /** Stateful shell: wires each destination to its own ViewModel. [factory] is the app's ViewModel factory. */
 @Composable
-fun WifiSenseApp(factory: androidx.lifecycle.ViewModelProvider.Factory, onScan: () -> Unit) {
+fun WifiSenseApp(factory: androidx.lifecycle.ViewModelProvider.Factory, onScan: () -> Unit, sharedLink: String? = null, onCloseShared: () -> Unit = {}) {
+    if (sharedLink != null) {
+        val vm: com.example.wifisensemobile.viewmodel.SharedSurveyViewModel = viewModel(factory = factory)
+        androidx.compose.runtime.LaunchedEffect(sharedLink) { vm.open(sharedLink) }
+        val st by vm.state.collectAsStateWithLifecycle()
+        Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) { androidx.compose.foundation.layout.Box(Modifier.safeDrawingPadding()) { SharedSurveyScreen(st, onCloseShared) } }
+        return
+    }
     val nav = rememberNavController()
     val entry by nav.currentBackStackEntryAsState()
     val current = entry?.destination
@@ -94,7 +102,8 @@ fun WifiSenseApp(factory: androidx.lifecycle.ViewModelProvider.Factory, onScan: 
                     val helping = survey.meshHelper
                     // The helper's own measuring screen, with the session banner on top
                     val export: ExportViewModel = viewModel(factory = factory)
-                    HeatmapScreen(vm, scan, survey, saved, export = export, onOpenMesh = { host -> nav.navigate(if (host) MESH_HOST else MESH_JOIN) },
+                    val share: com.example.wifisensemobile.viewmodel.ShareViewModel = viewModel(factory = factory)
+                    HeatmapScreen(vm, scan, survey, saved, export = export, share = share, onOpenMesh = { host -> nav.navigate(if (host) MESH_HOST else MESH_JOIN) },
                         banner = if (helping && helper != null) ({ HelperBanner(helper!!, survey.meshInfo, mesh::stop) }) else null, onScan = onScan)
                 }
                 composable(MESH_HOST) {
@@ -121,7 +130,10 @@ fun WifiSenseApp(factory: androidx.lifecycle.ViewModelProvider.Factory, onScan: 
                 composable(Destination.Settings.route) {
                     val vm: SettingsViewModel = viewModel(factory = factory)
                     val scan by vm.scan.collectAsStateWithLifecycle()
-                    SettingsScreen(scan.autoScan, vm::setAutoScan, onOpenDrone = { nav.navigate(DRONE_ROUTE) })
+                    val cloud by vm.cloud.state.collectAsStateWithLifecycle()
+                    val c = vm.cloud
+                    val actions = remember(c) { CloudActions(c::signIn, c::register, c::signOut, c::createPassphrase, c::unlock, c::setBackup, c::setSync, c::setPhotos, c::setDiagnoses, c::setPeriodic, c::syncNow, c::deleteEverything) }
+                    SettingsScreen(scan.autoScan, vm::setAutoScan, onOpenDrone = { nav.navigate(DRONE_ROUTE) }, cloud = cloud, cloudActions = actions)
                 }
                 composable(DRONE_ROUTE) {
                     val vm: DroneViewModel = viewModel(factory = factory)

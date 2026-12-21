@@ -4,6 +4,8 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.activity.result.contract.ActivityResultContracts
 import com.example.wifisensemobile.scanner.WifiScanner
 import com.example.wifisensemobile.ui.WifiSenseApp
@@ -14,6 +16,9 @@ class MainActivity : ComponentActivity() {
     private val container get() = (application as WifiSenseApplication).container
     private val scans get() = container.scanRepository
 
+    /** A `wifisense://s/<id>#k=<key>` link that opened the app: shown read-only until closed. */
+    private var sharedLink by androidx.compose.runtime.mutableStateOf<String?>(null)
+
     private val permissionLauncher =
         registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
             if (scans.hasPermission()) scans.scanNow() else scans.onPermissionDenied()
@@ -23,11 +28,17 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         val factory = appViewModelFactory(container)
+        sharedLink = intent?.data?.toString()
         setContent {
-            WifiSenseTheme { WifiSenseApp(factory, onScan = ::requestScan) }
+            WifiSenseTheme { WifiSenseApp(factory, onScan = ::requestScan, sharedLink = sharedLink, onCloseShared = { sharedLink = null }) }
         }
         container.exports.purgeOld()          // report files in the cache expire after 24 h
         if (!scans.hasPermission()) permissionLauncher.launch(WifiScanner.permissionsToRequest())
+    }
+
+    override fun onNewIntent(intent: android.content.Intent) {
+        super.onNewIntent(intent)
+        intent.data?.let { sharedLink = it.toString() }
     }
 
     override fun onDestroy() {
