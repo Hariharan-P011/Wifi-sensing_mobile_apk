@@ -1,0 +1,66 @@
+# Wi-Fi Sense 2.1.0-alpha01 plan ("answer first, depth on demand")
+
+Built on `feature/redesign` after tag `v2.0.0-alpha01`. Source: two user reviews (a non-technical user with a real
+problem; an everyday-user UI/UX critique). Release report at the end: `docs/releases/2.1.0-alpha01.md`.
+
+## Principle: the 3D-slicer model
+One app for beginners and pros on the same data (like PrusaSlicer / Cura): what changes per mode is **visibility**,
+never the data. Switching mode loses nothing. The result (verdict + map) is always on screen.
+
+| Mode | Shows |
+|-|-|
+| **Simple** (default for new installs) | Verdict, one action, bars + Excellent/Good/OK/Weak/Bad, 3 map layers, presets |
+| **Advanced** | + dBm values, all map layers, channel table, router list with BSSIDs, accuracy slider detail |
+| **Expert** | + model card (RMSE, P0, n, leave-one-out), editable wall losses, raw readings + CSV export, multi-phone session, drone watch |
+
+Mode lives in Settings (and a quick switch in the Map overflow), is **remembered across launches** (DataStore/prefs).
+
+## User decisions (2026-12-21)
+- Scope: all of A, B, C, D, E below + the slicer ideas (3 modes, survey presets + accuracy slider, "?" explainer on every term, changed-from-default dots + settings search).
+- Surveyed device is called **"router"** in user text (code names unchanged; Advanced/Expert also say "access point").
+- Real Room migration **v9 -> v10** (room names, room "important" flag, Diagnose signal as a number).
+- Extender advice: **extender + wired mesh + move router**; ask once "Can your router move?" / "Can you run a cable?".
+- AI: **provision only**: an `Advisor` seam in `:core` that the action ladder uses (default = rule-based); documented in future scope. No AI, no network.
+- Version **2.1.0-alpha01**, versionCode 4.
+- Choices nobody asked about: take the sensible default, add it to "Review later" at the end of this file.
+
+## Stages (one Sonnet agent each, in order; each stage: tests + goldens + emulator check + commit/push per item)
+
+### S1 Bugs + quick wins + mode foundation
+- A1 Placement advice: recommend a move only if good-area share rises >= 5 points (or weak area shrinks); otherwise "No change needed" (`core/.../recommend/Recommendations.kt`, `moved` currently true on +1 dB mean). Test.
+- A2 Start tab Diagnose; Back on another tab -> Diagnose; Back on Diagnose exits.
+- A3 Plan canvas: page scroll not hijacked (canvas consumes gestures only for active draw tools / multi-touch); discard walls < 0.2 m.
+- A4 Broken glyph in the uncertainty legend. A5 colour-blind-safe ramps (viridis-like) for interference / link speed; values next to dots in shared view. A6 contentDescriptions on icon buttons/chips/charts. A7 plurals, selected state on "This is my router", each step opens at top, "Create account" contrast, confirm "Stop session".
+- Mode foundation: `UiMode {SIMPLE, ADVANCED, EXPERT}` persisted; `LocalUiMode` composition local; helper to show/hide by level; Settings: mode picker, search box, changed-from-default dot + "Reset" per setting; reusable `Explain("term")` "?" component with a glossary map (one plain sentence per term) in `:core` (pure, testable).
+
+### S2 Advice engine (`:core`, unit-tested) + Advisor seam
+- `Advisor` interface: input = facts (survey fit, per-room coverage, diagnose results, user answers: router movable?, cable possible?, important rooms); output = ranked `Action`s with plain verdict, why, and expected effect. Default `RuleAdvisor`. Document how an AI advisor would plug in.
+- Action ladder: 1 setting (channel/band; "check your internet plan" when link good but internet slow) -> 2 move router (only if movable) -> 3 add extender (spot must get >= -65 dBm from the router; coverage = max(router, extender) via `WallFit.predict`) or wired mesh node (no backhaul constraint) -> 4 internet line/ISP -> "No change needed".
+- Score = weak-area reduction, important rooms weighted x3. Honest note: extenders on the same band roughly halve throughput; wired mesh does not.
+- Tests: synthetic flat, extender lands between router and dead room (never in it); wired mesh can go in the dead room; no action when all Good.
+
+### S3 Answer-first UI + migration v10
+- Wording "hotspot" -> "router" in all user text. Signal as bars + words in Simple; numbers in Advanced+.
+- Result cards (Diagnose and Map results): verdict line -> top action -> "why" (existing `WeakAreaCause`) -> Details (Advanced+).
+- Room migration v9 -> v10: room name, room important flag, Diagnose RSSI as number. Export schema, migration test.
+- Diagnose room comparison grouped by place label ("Office: Weak (2 checks), Living room: Good").
+- First-run card on Diagnose (what the app does, why location is needed, nothing leaves the phone) before the permission prompt.
+- Host/Join session -> Expert mode, in the Map overflow menu.
+
+### S4 Quick map + presets
+- Survey presets: Quick check (1 room, 5 readings), Whole home (typed rooms, ~1 reading per 4 m2), Pro survey (drawn plan, walls, all layers, Steps/AR). Accuracy slider quick/normal/thorough (reading count + samples per reading); changed-from-default dot.
+- Quick rooms: "Add room: name + width x length", auto-placed side by side, draggable; drawing tools remain (Advanced+ or Pro preset).
+- Sticky bottom bar Back/Next with the step hint; tappable stepper; system Back = previous step. Taps default without AR; Steps = "Walk mode (beta)".
+- Results: 3 main layers (Signal, Best router, Problem spots) + "More layers" (Advanced+); model card Expert.
+- Confidence gate: "Rough estimate" until >= 8 readings over >= 60% of rooms; warn on near-identical readings; unlearned walls say "not learned yet" (not "0 dB").
+- Per-room verdict on the map and in results; "important room" star per room (feeds S2 weighting).
+
+### S5 Accessibility + polish + release
+- Font scale 1.5x/2x screenshot tests without clipping; touch targets >= 48 dp; TalkBack order on results; heat-label contrast in dark mode.
+- Version 2.1.0-alpha01 / versionCode 4; docs (HANDOVER, DEVELOPING, DEVICE_CHECKS new rows, PRIVACY unchanged unless needed).
+
+## Future scope: AI integration (provision only, not built)
+`Advisor` seam (S2) takes plain facts and returns ranked actions + explanations. A later `AiAdvisor` could: explain results conversationally, answer "why is my office slow?", or tailor advice to the router model. Constraints to keep: opt-in, Expert/Settings switch, works offline without it, only summarised facts leave the phone (no SSIDs/BSSIDs/locations unless the user agrees), on-device model preferred. Not in any build yet.
+
+## Review later (defaults taken during the build)
+(agents append here)
