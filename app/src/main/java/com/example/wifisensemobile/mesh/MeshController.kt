@@ -89,7 +89,7 @@ class MeshController(
         if (active) return
         val t = transportFactory()
         var s: HelperSession? = null
-        s = HelperSession(t, deviceId, model, appVersion, clock) { s?.let { _helper.value = it.state } }
+        s = HelperSession(t, deviceId, model, appVersion, clock) { s?.let { _helper.value = it.state; if (it.state.status == HelperStatus.ENDED && helperSession === it) end() } }   // ended by itself (reject, host left, link lost): free the service, keep the final state shown
         helperSession = s; transport = t
         s.join(p); _helper.value = s.state; onActive(true)
         jobs += scope.launch { while (isActive) { s.tick(); _helper.value = s.state; delay(TICK_MS) } }
@@ -124,6 +124,7 @@ class MeshController(
 
     /** Clears the session after the final state has been published (the UI keeps showing "ended" until [dismiss]). */
     private fun end() {
+        if (!active) return
         jobs.forEach { it.cancel() }; jobs.clear()
         transport?.stop(); transport = null
         hostSession = null; helperSession = null; _payload.value = null; _anchorAt.value = null

@@ -46,6 +46,19 @@ class MeshControllerTest {
         assertEquals(HelperStatus.ENDED, c.helper.value!!.status); assertFalse(c.active)
     }
 
+    @Test fun helperSessionEndedByTheHostFreesTheController() {
+        val hostActive = mutableListOf<Boolean>(); val active = mutableListOf<Boolean>()
+        val host = controller(hostActive, "host"); val helper = controller(active, "helper")
+        host.startHost(Plan.rectangle(6.0, 4.0), Point2(1.0, 1.0), "", "")
+        helper.join(host.payload.value!!); net.runFor(500)
+        assertEquals(HelperStatus.CONFIRM_DIGITS, helper.helper.value!!.status)
+        host.stop(); net.runFor(500)
+        assertEquals(HelperStatus.ENDED, helper.helper.value!!.status)
+        assertFalse(helper.active); assertEquals(listOf(true, false), active)
+        helper.join(host.payload.value ?: JoinCode("ABCD")); assertTrue(helper.active)   // can join again
+        helper.stop()
+    }
+
     private fun JoinCode(code: String) = JoinPayload(code, ByteArray(9))
 
     @Test fun permissionsDependOnTheAndroidVersion() {
