@@ -48,7 +48,7 @@ object PathCorrection {
         if (raw.size < 2) return listOf(PathPoint(a.pos, a.timeMs), PathPoint(b.pos, b.timeMs))
         val start = raw.first()
         val end = raw.last()
-        if (variant == CorrectionVariant.SIMILARITY) {
+        if (variant == CorrectionVariant.SIMILARITY && similarityUsable(raw, a, b)) {
             val ux = end.pos.x - start.pos.x
             val uy = end.pos.y - start.pos.y
             val vx = b.pos.x - a.pos.x
@@ -72,6 +72,18 @@ object PathCorrection {
             val f = if (span > 0) (p.timeMs - start.timeMs) / span else i.toDouble() / (raw.size - 1)
             PathPoint(Point2(p.pos.x + errX * f, p.pos.y + errY * f), p.timeMs)
         }
+    }
+
+    /**
+     * A similarity fit is only trustworthy when the raw segment really went somewhere: net displacement of at least 1 m and at least
+     * 0.4 of the walked length (a loop or A to about A gives an arbitrary rotation and scale), and a resulting scale of 0.5 to 2.
+     */
+    fun similarityUsable(raw: List<PathPoint>, a: Waypoint, b: Waypoint): Boolean {
+        if (raw.size < 2) return false
+        val net = hypot(raw.last().pos.x - raw.first().pos.x, raw.last().pos.y - raw.first().pos.y)
+        val walked = raw.zipWithNext().sumOf { (p, q) -> p.pos.distanceTo(q.pos) }
+        val scale = a.pos.distanceTo(b.pos) / net
+        return net >= 1.0 && net >= 0.4 * walked && scale in 0.5..2.0
     }
 
     /** Ratio by which similarity scaled the raw segment (corrected length / raw length); null if the raw segment was empty. */

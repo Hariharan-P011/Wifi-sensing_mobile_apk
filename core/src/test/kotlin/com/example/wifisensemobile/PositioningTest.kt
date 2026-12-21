@@ -84,6 +84,19 @@ class PositioningTest {
         near(PathCorrection.correct(loop, origin, b, CorrectionVariant.SIMILARITY).last().pos, b.pos)
     }
 
+    @Test fun loopsAndOutOfScaleSegmentsFallBackToShiftAndKeepStepLength() {
+        // out and back: walked 6 m, net 0 -> not usable; the end still lands on B and step length is not learnt
+        val walk = StepWalk<Unit>(origin)
+        (steps(5, 0.0) + steps(5, PI, from = 5) + steps(1, 1.0, from = 10)).forEach(walk::onStep)
+        val b = Waypoint(Point2(0.2, 0.3), 12_000)
+        walk.close(b); near(walk.correctedPath.last(), b.pos)
+        assertEquals(StepWalk.DEFAULT_STEP_M, walk.stepLengthM, 1e-9)
+        // 10 steps x 0.7 = 7 m raw but B only 1.5 m away: scale 0.21 is outside 0.5..2
+        val raw = PathCorrection.integrate(origin, steps(10, 0.0), 0.7)
+        assertFalse(PathCorrection.similarityUsable(raw, origin, Waypoint(Point2(1.5, 0.0), 10_000)))
+        assertTrue(PathCorrection.similarityUsable(raw, origin, Waypoint(Point2(6.0, 0.0), 10_000)))
+    }
+
     @Test fun stepWalkPlacesReadingsAndCarriesLearntStepLength() {
         val walk = StepWalk<String>(origin, stepLengthM = 0.64)
         steps(10, 0.0).forEach(walk::onStep)

@@ -38,7 +38,7 @@ class StepWalk<T>(start: Waypoint, stepLengthM: Double = DEFAULT_STEP_M) {
         val rawSeg = PathCorrection.integrate(segStart, steps, stepLengthM)
         val variant = if (steps.size >= PathCorrection.MIN_STEPS_FOR_SIMILARITY) CorrectionVariant.SIMILARITY else CorrectionVariant.SHIFT
         val fixed = PathCorrection.correct(rawSeg, segStart, end, variant)
-        if (variant == CorrectionVariant.SIMILARITY) {
+        if (variant == CorrectionVariant.SIMILARITY && PathCorrection.similarityUsable(rawSeg, segStart, end)) {   // a rejected fit must not teach the step length
             PathCorrection.scaleOf(rawSeg, segStart, end)?.let { stepLengthM = (stepLengthM * it).coerceIn(MIN_STEP_M, MAX_STEP_M) }
         }
         val placed = pending.map { (t, item) -> Placed(item, PathCorrection.placeAt(fixed, t), t) }
