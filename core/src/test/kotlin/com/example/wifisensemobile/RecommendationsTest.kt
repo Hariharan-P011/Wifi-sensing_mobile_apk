@@ -97,4 +97,10 @@ class WeakAreaTest {
         val w = com.example.wifisensemobile.recommend.WeakAreaCause.explain(Point2(1.0, 2.5), fit, Point2(5.5, 4.5), -72.0)
         assertTrue(w.message, w.walls.isEmpty() && w.message.contains("no wall in between"))
     }
+
+    @Test fun plainMessageHasNoNumbersAndNamesTheRoom() {
+        val w = com.example.wifisensemobile.recommend.WeakAreaCause.explain(Point2(1.0, 2.5), fit, Point2(6.5, 2.5), -80.0, "Office")
+        assertTrue(w.plainMessage, w.plainMessage.startsWith("Weakest spot, in the Office:") && w.plainMessage.contains("a brick wall"))
+        assertFalse(w.plainMessage, w.plainMessage.contains("dB") || w.plainMessage.contains("(6.5"))
+    }
 }

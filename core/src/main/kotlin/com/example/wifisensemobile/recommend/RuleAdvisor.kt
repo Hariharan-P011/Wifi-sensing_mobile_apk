@@ -43,7 +43,7 @@ class RuleAdvisor : Advisor {
             if (p != null && p.moved) {
                 val after = g.signalFrom(p.best)
                 moveFixes = g.weakShare(after) <= WEAK_OK
-                out += Action(ActionKind.MOVE_ROUTER, "Move the router to about ${xy(p.best)}", "Simulated with your readings: ${p.bestCoverage.pctAbove67}% of the area would have a good signal, up from ${p.current.pctAbove67}%.",
+                out += Action(ActionKind.MOVE_ROUTER, "Move the router to the marked spot${g.inRoom(p.best)}", "Simulated with your readings: ${p.bestCoverage.pctAbove67}% of the area would have a good signal, up from ${p.current.pctAbove67}%.",
                     g.effect(after), p.best, if (facts.routerMovable == null) "Only if you can move the router." else null)
             }
         }
@@ -64,9 +64,9 @@ class RuleAdvisor : Advisor {
                 }
                 return bp?.let { it to bArr!! }
             }
-            val ext = best(true)?.let { (p, arr) -> Action(ActionKind.ADD_EXTENDER, "Add an extender near ${xy(p)}${g.inRoom(p)}", "It sits where it still hears the router well and lifts the weak area behind it. ${g.gainText(arr)}",
+            val ext = best(true)?.let { (p, arr) -> Action(ActionKind.ADD_EXTENDER, "Add an extender${g.inRoom(p)}, at the marked spot", "It sits where it still hears the router well and lifts the weak area behind it. ${g.gainText(arr)}",
                 g.effect(arr), p, "Check the extender's own signal first. An extender on the same band roughly halves the speed of devices that use it, so use it for reach, not for speed.") }
-            val mesh = if (facts.cablePossible == false) null else best(false)?.let { (p, arr) -> Action(ActionKind.ADD_WIRED_MESH, "Add a wired mesh unit near ${xy(p)}${g.inRoom(p)}", "A mesh unit joined by a network cable can go where the router's signal is too weak for an extender. ${g.gainText(arr)}",
+            val mesh = if (facts.cablePossible == false) null else best(false)?.let { (p, arr) -> Action(ActionKind.ADD_WIRED_MESH, "Add a wired mesh unit${g.inRoom(p)}, at the marked spot", "A mesh unit joined by a network cable can go where the router's signal is too weak for an extender. ${g.gainText(arr)}",
                 g.effect(arr), p, if (facts.cablePossible == null) "Only if you can run a network cable there. A wired unit keeps full speed." else "A wired unit keeps full speed.") }
             val meshFirst = mesh != null && facts.cablePossible == true && (ext == null || (mesh.effect!!.goodAfterPct >= ext.effect!!.goodAfterPct))
             out += if (meshFirst) listOfNotNull(mesh, ext) else listOfNotNull(ext, mesh)
@@ -81,8 +81,6 @@ class RuleAdvisor : Advisor {
         (p.x / Guidance.CELL_M).toInt() % STEP == 0 && (p.y / Guidance.CELL_M).toInt() % STEP == 0
     }
 
-    private fun xy(p: Point2) = "(${"%.1f".format(p.x)}, ${"%.1f".format(p.y)}) m"
-
     /** Per-plan lookups computed once: cell list, room of each cell, weights and the router's own signal. */
     private class Grid(val f: AdviceFacts, val cells: List<Point2>) {
         val room = IntArray(cells.size) { i -> f.plan.rooms.indexOfFirst { Geometry.pointInPolygon(cells[i], it.vertices) } }
@@ -95,7 +93,7 @@ class RuleAdvisor : Advisor {
         fun weakWeight(s: DoubleArray): Double { var w = 0.0; for (i in s.indices) if (s[i] < GOOD_DBM) w += weight[i]; return w }
         fun weakShare(s: DoubleArray) = weakWeight(s) / totalWeight
         fun goodPct(s: DoubleArray) = Math.round(100.0 * s.count { it >= GOOD_DBM } / s.size).toInt()
-        fun inRoom(p: Point2): String { val i = f.plan.rooms.indexOfFirst { Geometry.pointInPolygon(p, it.vertices) }; return f.roomNames[i]?.let { " in $it" }.orEmpty() }
+        fun inRoom(p: Point2): String { val i = f.plan.rooms.indexOfFirst { Geometry.pointInPolygon(p, it.vertices) }; return f.roomNames[i]?.let { " in the $it" }.orEmpty() }
 
         fun effect(after: DoubleArray): Effect {
             val rooms = f.plan.rooms.indices.mapNotNull { r ->

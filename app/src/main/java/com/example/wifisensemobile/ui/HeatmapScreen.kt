@@ -102,6 +102,12 @@ import com.example.wifisensemobile.recommend.Recommendations
 import com.example.wifisensemobile.recommend.Action
 import com.example.wifisensemobile.recommend.ActionKind
 import com.example.wifisensemobile.recommend.WeakAreaCause
+import com.example.wifisensemobile.recommend.Headline
+import com.example.wifisensemobile.plan.Geometry
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.isTraversalGroup
+import androidx.compose.ui.semantics.traversalIndex
+import androidx.compose.ui.draw.rotate
 import com.example.wifisensemobile.mode.UiMode
 import com.example.wifisensemobile.heatmap.LinkSpeed
 import com.example.wifisensemobile.heatmap.WifiStandard
@@ -454,8 +460,14 @@ private fun LayerView(vm: MapViewModel, s0: SurveyUiState, room: Room, need: Int
             bands.forEach { b -> FilterChip(s.bandFilter == b, { vm.setBandFilter(b) }, { Text(b) }) }
         }
     }
-    RoomCanvas(room, s.hotspotPos, s.points, grid, s.showValues && adv, onTap = if (results) ({ _ -> }) else vm::tapPlan,
-        walls = s.walls, wallLabels = if (adv) wallLabels(s) else emptyList(), plan = s.plan, overlay = overlayOf(s).copy(suggestion = suggestion),
+    val advice = s.advice.firstOrNull()?.takeIf { results && it.at != null && it.kind in placeKinds }
+    val adviceMark = advice?.let { AdviceMark(it.at!!, adviceLabel(it.kind)) }
+    val mapSummary = if (!results) "" else buildString {
+        if (roomStatuses.isNotEmpty()) append("Rooms: " + roomStatuses.joinToString("; ") { "${it.name} ${it.verdict.label}" } + ". ")
+        if (adviceMark != null) append("Recommended spot marked: ${adviceMark.label.lowercase()}.")
+    }
+    RoomCanvas(room, s.hotspotPos, s.points, grid, s.showValues && adv, onTap = if (results) ({ _ -> }) else vm::tapPlan, summary = mapSummary.trim(),
+        walls = s.walls, wallLabels = if (adv) wallLabels(s) else emptyList(), plan = s.plan, overlay = overlayOf(s).copy(suggestion = suggestion, recommended = adviceMark),
         roomLabels = if (results) roomStatuses.filter { roomStatuses.size > 1 || s.plan.rooms[it.room].name != null }.map { RoomLabel(it.labelAt, (if (it.important) "\u2605 " else "") + it.name, it.verdict) } else emptyList(),
         cellColor = if (showProblems) { c, r -> problemColor(s.grid!!.at(c, r)) }
         else if (showInterf) { c, r -> interferenceColor(interference!!.at(c, r)) }
@@ -498,7 +510,14 @@ private fun LayerView(vm: MapViewModel, s0: SurveyUiState, room: Room, need: Int
             if (other != null) Hint("${other.name}: its position is unknown, so this is interpolated from ${other.readings} readings only (no wall model). Indicative.")
         }
     }
+    if (adviceMark != null) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Box(Modifier.size(12.dp).rotate(45f).background(AdviceColor))
+        Text("Recommended spot: ${adviceMark.label.lowercase()}", style = MaterialTheme.typography.bodySmall)
+    }
 }
+
+private val placeKinds = setOf(ActionKind.MOVE_ROUTER, ActionKind.ADD_EXTENDER, ActionKind.ADD_WIRED_MESH)
+private fun adviceLabel(k: ActionKind) = when (k) { ActionKind.MOVE_ROUTER -> "Router here"; ActionKind.ADD_WIRED_MESH -> "Mesh unit"; else -> "Extender" }
 
 /** The surveyed hotspot as an [ApMap] (its band comes from the readings that heard it). */
 internal fun hotspotApMap(s: SurveyUiState): ApMap? = s.grid?.let { g ->
@@ -516,19 +535,26 @@ internal fun ResultCard(s: SurveyUiState, room: Room, onMovable: (Boolean?) -> U
     var details by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
     val confidence = remember(s.plan, s.points) { ConfidenceGate.assess(s.plan, s.points) }
     val rooms = remember(s.plan, s.grid) { RoomStatuses.of(s.plan, grid) }
-    Panel("Your result") {
+    val headline = remember(summary, rooms) { Headline.of(summary.verdict, rooms) }
+    val qualified = headline.contains(" except ")
+    val place = remember(s.plan, summary) { s.plan.rooms.withIndex().firstOrNull { Geometry.pointInPolygon(summary.weakest, it.value.vertices) }?.let { it.value.name ?: if (s.plan.rooms.size > 1) "Room ${it.index + 1}" else null } }
+    Panel("Your result", Modifier.semantics { isTraversalGroup = true }) {
         if (confidence.rough) {
             RoughChip()
             Hint(confidence.why())
         }
         if (confidence.nearIdentical) SameReadingsWarning()
-        val color = when (summary.verdict) {
+        val color = if (qualified) Amber else when (summary.verdict) {
             CoverageVerdict.EXCELLENT -> Good; CoverageVerdict.GOOD -> Teal
             CoverageVerdict.PATCHY -> Amber; CoverageVerdict.POOR -> Danger
         }
-        Text("Coverage: ${summary.verdict.label}", color = color, fontSize = 22.sp, fontWeight = FontWeight.Bold)
-        if (top != null) ActionBlock(top) else Text(summary.advice)
-        s.fit?.takeIf { summary.verdict != CoverageVerdict.EXCELLENT }?.let { Hint(WeakAreaCause.explain(hs, it, summary.weakest, summary.weakestRssi).message) }
+        // TalkBack reads the verdict first (then the action, why, rooms, questions), even though the rough-estimate chip is drawn above it.
+        Text(headline, Modifier.semantics { heading(); traversalIndex = -1f }, color = color, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+        if (top != null) ActionBlock(top, advanced) else Text(summary.advice)
+        s.fit?.takeIf { summary.verdict != CoverageVerdict.EXCELLENT }?.let {
+            val w = WeakAreaCause.explain(hs, it, summary.weakest, summary.weakestRssi, place)
+            Hint(if (advanced) w.message else w.plainMessage)      // coordinates and dB only from Advanced
+        }
         if (rooms.size > 1) RoomList(rooms, advanced, onStar)
         AskOnce(s, onMovable, onCable)
         if (advanced) {
@@ -553,7 +579,7 @@ internal fun SameReadingsWarning() =
 /** Per-room verdicts, important rooms first; the star marks (and changes) which rooms the advice weighs extra. */
 @Composable
 private fun RoomList(rooms: List<com.example.wifisensemobile.recommend.RoomStatus>, numbers: Boolean, onStar: (Int, Boolean) -> Unit) {
-    Text("Rooms", style = MaterialTheme.typography.labelMedium, color = Muted)
+    Text("Rooms", Modifier.semantics { heading() }, style = MaterialTheme.typography.labelMedium, color = Muted)
     rooms.forEach { r ->
         val color = when (r.verdict) { RoomVerdict.GOOD -> Good; RoomVerdict.PARTLY -> Amber; RoomVerdict.WEAK -> Danger }
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -566,10 +592,11 @@ private fun RoomList(rooms: List<com.example.wifisensemobile.recommend.RoomStatu
 
 /** One piece of advice: title, why, the caveat, and per-room before/after when the plan has several rooms. */
 @Composable
-private fun ActionBlock(a: Action) {
+private fun ActionBlock(a: Action, numbers: Boolean) {
     Text(a.title, fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.titleMedium)
     Text(a.why)
-    a.effect?.rooms?.takeIf { it.size > 1 }?.filter { it.before != it.after }?.forEach {
+    if (numbers) a.at?.let { Hint("Spot on the plan: (${"%.1f".format(it.x)}, ${"%.1f".format(it.y)}) m (also marked on the map).") }
+    a.effect?.rooms?.takeIf { it.size > 1 }?.filter { it.before != it.after }?.filterNot { a.why.contains("${it.name ?: "Room ${it.room + 1}"} goes from ${it.before.label} to ${it.after.label}") }?.forEach {      // the why-sentence already says the important rooms
         Text("${it.name ?: "Room ${it.room + 1}"}: ${it.before.label} to ${it.after.label}", style = MaterialTheme.typography.bodyMedium, color = Teal)
     }
     a.note?.let { Hint(it) }

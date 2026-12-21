@@ -40,8 +40,15 @@ data class PlanOverlay(
     val suggestion: Point2? = null,
     /** Multi-phone session: where each helper phone last measured, and the spot the host sent it to. */
     val devices: List<DeviceMark> = emptyList(),
-    val targets: List<DeviceMark> = emptyList()
+    val targets: List<DeviceMark> = emptyList(),
+    /** Results: where the top advice puts an extender, mesh unit or the moved router. */
+    val recommended: AdviceMark? = null
 )
+
+/** The spot the advice recommends, drawn as a diamond with a short label. */
+data class AdviceMark(val pos: Point2, val label: String)
+
+internal val AdviceColor = Color(0xFFFF4FD8)
 
 /** A room's name and verdict, drawn inside the room on the Results map. */
 data class RoomLabel(val pos: Point2, val name: String, val verdict: com.example.wifisensemobile.recommend.RoomVerdict)
@@ -68,6 +75,8 @@ fun RoomCanvas(
     /** Overrides the heat colour of a cell (col, row); used by the best-AP layer. */
     cellColor: ((Int, Int) -> Color)? = null,
     overlay: PlanOverlay = PlanOverlay(),
+    /** Spoken after the size and reading count, e.g. the per-room verdicts (the picture itself says nothing to TalkBack). */
+    summary: String = "",
     modifier: Modifier = Modifier
 ) {
     val measurer = rememberTextMeasurer()
@@ -82,7 +91,7 @@ fun RoomCanvas(
     val amber = Amber
     Canvas(
         modifier.fillMaxWidth().aspectRatio(aspect)
-            .semantics { contentDescription = "Plan, ${"%.1f".format(room.widthM)} by ${"%.1f".format(room.lengthM)} metres, ${plural(points.size, "reading")}${if (hotspot != null) ", router marked" else ""}." }
+            .semantics { contentDescription = "Plan, ${"%.1f".format(room.widthM)} by ${"%.1f".format(room.lengthM)} metres, ${plural(points.size, "reading")}${if (hotspot != null) ", router marked" else ""}.${if (summary.isNotBlank()) " $summary" else ""}" }
             .pointerInput(room) {
             detectTapGestures { tap ->
                 val (s, ox, oy) = layout(size.width.toFloat(), size.height.toFloat())
@@ -120,6 +129,24 @@ fun RoomCanvas(
         if (plan == null) drawRect(teal, Offset(ox, oy), Size(roomW, roomH), style = Stroke(3f))
 
         val label = TextStyle(color = Color.White, fontSize = 11.sp)
+        // Text on a dark chip: readable on every heat colour (yellow included), light or dark theme.
+        fun chip(t: androidx.compose.ui.text.TextLayoutResult, at: Offset) {
+            drawRoundRect(Color(0xCC000000), Offset(at.x - 3f, at.y - 1f), Size(t.size.width + 6f, t.size.height + 2f), androidx.compose.ui.geometry.CornerRadius(4f, 4f))
+            drawText(t, topLeft = at)
+        }
+        fun clamp(t: androidx.compose.ui.text.TextLayoutResult, x: Float, y: Float) =
+            Offset(x.coerceIn(3f, (size.width - t.size.width - 3f).coerceAtLeast(3f)), y.coerceIn(1f, (size.height - t.size.height - 1f).coerceAtLeast(1f)))
+        val roomChips = roomLabels.map { rl ->
+            val nm = measurer.measureCapped(this, if (rl.name.length > 14) rl.name.take(13) + "\u2026" else rl.name, label.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.Bold), softWrap = false)
+            val vd = measurer.measureCapped(this, rl.verdict.label, label.copy(color = when (rl.verdict) {
+                com.example.wifisensemobile.recommend.RoomVerdict.GOOD -> Color(0xFF4ADE80); com.example.wifisensemobile.recommend.RoomVerdict.PARTLY -> Color(0xFFFBBF24); else -> Color(0xFFFCA5A5)
+            }), softWrap = false)
+            val c = px(rl.pos)
+            val w = maxOf(nm.size.width, vd.size.width) + 14f; val h = nm.size.height + vd.size.height + 8f
+            val tl = Offset((c.x - w / 2f).coerceIn(0f, (size.width - w).coerceAtLeast(0f)), (c.y - h / 2f).coerceIn(0f, (size.height - h).coerceAtLeast(0f)))
+            Triple(nm to vd, tl, Size(w, h))
+        }
+        val taken = roomChips.map { (_, tl, sz) -> androidx.compose.ui.geometry.Rect(tl, sz) }.toMutableList()      // wall labels skip any spot already used
         if (hotspot != null) {
             val h = px(hotspot)
             points.forEach {
@@ -133,10 +160,12 @@ fun RoomCanvas(
             val text = wallLabels.getOrNull(i) ?: ""
             if (text.isEmpty()) return@forEachIndexed
             val mid = Offset((px(w.a).x + px(w.b).x) / 2f, (px(w.a).y + px(w.b).y) / 2f)
-            val layout = measurer.measure(text, label)
-            val at = Offset((mid.x + 6f).coerceIn(0f, (size.width - layout.size.width).coerceAtLeast(0f)), (mid.y + 4f).coerceIn(0f, (size.height - layout.size.height).coerceAtLeast(0f)))
-            drawRect(Color(0xCC000000), at, Size(layout.size.width.toFloat(), layout.size.height.toFloat()))
-            drawText(layout, color = wallColor, topLeft = at)
+            val layout = measurer.measureCapped(this, text, label.copy(color = wallColor), softWrap = false)
+            val at = clamp(layout, mid.x - layout.size.width / 2f, mid.y - layout.size.height / 2f)      // centred on the wall, so it is clear which wall it names
+            val box = androidx.compose.ui.geometry.Rect(Offset(at.x - 3f, at.y - 1f), Size(layout.size.width + 6f, layout.size.height + 2f))
+            if (taken.any { it.overlaps(box) }) return@forEachIndexed      // would sit on another label: skip it rather than crowd the map
+            taken += box
+            chip(layout, at)
         }
         fun line(path: List<Point2>, color: Color, width: Float, dash: PathEffect? = null) {
             for (i in 1 until path.size) drawLine(color, px(path[i - 1]), px(path[i]), width, pathEffect = dash)
@@ -152,41 +181,43 @@ fun RoomCanvas(
             drawCircle(Color.White, 6f, o, alpha = a)
             if (showValues) {
                 val text = it.rssi.toInt().toString() + (it.stdDev?.let { sd -> " ±${"%.1f".format(sd)}" } ?: "")
-                val tl = measurer.measure(text, label.copy(color = Color.White.copy(alpha = a)), softWrap = false)
+                val tl = measurer.measureCapped(this, text, label.copy(color = Color.White.copy(alpha = a)), softWrap = false)
                 val x = if (o.x + 10f + tl.size.width > size.width) o.x - 10f - tl.size.width else o.x + 10f   // flip left at the edge
-                drawText(tl, topLeft = Offset(x, o.y - 28f))
+                chip(tl, clamp(tl, x, o.y - 28f))
             }
         }
-        roomLabels.forEach { rl ->      // a dark chip with white name and a coloured verdict word: readable on every heat colour, light or dark theme
-            val c = px(rl.pos)
-            val nm = measurer.measure(if (rl.name.length > 14) rl.name.take(13) + "\u2026" else rl.name, label.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.Bold), softWrap = false)
-            val vd = measurer.measure(rl.verdict.label, label.copy(color = when (rl.verdict) {
-                com.example.wifisensemobile.recommend.RoomVerdict.GOOD -> Color(0xFF4ADE80); com.example.wifisensemobile.recommend.RoomVerdict.PARTLY -> Color(0xFFFBBF24); else -> Color(0xFFFCA5A5)
-            }), softWrap = false)
-            val w = maxOf(nm.size.width, vd.size.width) + 14f; val h = nm.size.height + vd.size.height + 8f
-            val tl = Offset((c.x - w / 2f).coerceIn(0f, (size.width - w).coerceAtLeast(0f)), (c.y - h / 2f).coerceIn(0f, (size.height - h).coerceAtLeast(0f)))
-            drawRoundRect(Color(0xE6000000), tl, Size(w, h), androidx.compose.ui.geometry.CornerRadius(8f, 8f))
-            drawText(nm, topLeft = Offset(tl.x + (w - nm.size.width) / 2f, tl.y + 4f))
-            drawText(vd, topLeft = Offset(tl.x + (w - vd.size.width) / 2f, tl.y + 4f + nm.size.height))
+        roomChips.forEach { (texts, tl, sz) ->      // a dark chip with white name and a coloured verdict word
+            val (nm, vd) = texts
+            drawRoundRect(Color(0xE6000000), tl, sz, androidx.compose.ui.geometry.CornerRadius(8f, 8f))
+            drawText(nm, topLeft = Offset(tl.x + (sz.width - nm.size.width) / 2f, tl.y + 4f))
+            drawText(vd, topLeft = Offset(tl.x + (sz.width - vd.size.width) / 2f, tl.y + 4f + nm.size.height))
         }
         overlay.suggestion?.let {
             val c = px(it)
             drawCircle(Color(0xFF4ADE80), 20f, c, style = Stroke(5f, pathEffect = PathEffect.dashPathEffect(floatArrayOf(10f, 8f))))
-            val tl = measurer.measure("next", label.copy(color = Color(0xFF4ADE80)), softWrap = false)      // unconstrained and clamped: the spot can sit on the canvas edge
-            drawText(tl, topLeft = Offset((c.x - 14f).coerceIn(0f, (size.width - tl.size.width).coerceAtLeast(0f)), (c.y + 24f).coerceIn(0f, (size.height - tl.size.height).coerceAtLeast(0f))))
+            val tl = measurer.measureCapped(this, "next", label.copy(color = Color(0xFF4ADE80)), softWrap = false)      // unconstrained and clamped: the spot can sit on the canvas edge
+            chip(tl, clamp(tl, c.x - 14f, c.y + 24f))
         }
         overlay.targets.forEach {
             val c = px(it.pos)
             drawCircle(it.color, 20f, c, style = Stroke(5f, pathEffect = PathEffect.dashPathEffect(floatArrayOf(10f, 8f))))
-            val tl = measurer.measure("go: ${it.label}", label.copy(color = it.color), softWrap = false)      // measured unconstrained: no crash near the edge
+            val tl = measurer.measureCapped(this, "go: ${it.label}", label.copy(color = it.color), softWrap = false)      // measured unconstrained: no crash near the edge
             drawText(tl, topLeft = Offset((c.x - 18f).coerceIn(0f, (size.width - tl.size.width).coerceAtLeast(0f)), c.y + 24f))
         }
         overlay.devices.forEach {
             val c = px(it.pos)
             drawCircle(Color.White, 15f, c)
             drawCircle(it.color, 11f, c)
-            val tl = measurer.measure(it.label, label.copy(color = it.color), softWrap = false)
+            val tl = measurer.measureCapped(this, it.label, label.copy(color = it.color), softWrap = false)
             drawText(tl, topLeft = Offset((c.x + 16f).coerceAtMost((size.width - tl.size.width).coerceAtLeast(0f)), c.y - 8f))
+        }
+        overlay.recommended?.let { r ->
+            val c = px(r.pos)
+            val d = 17f
+            val diamond = androidx.compose.ui.graphics.Path().apply { moveTo(c.x, c.y - d); lineTo(c.x + d, c.y); lineTo(c.x, c.y + d); lineTo(c.x - d, c.y); close() }
+            drawPath(diamond, Color.White, style = Stroke(9f)); drawPath(diamond, AdviceColor)
+            val t = measurer.measureCapped(this, r.label, label.copy(color = Color.White, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold), softWrap = false)
+            chip(t, clamp(t, c.x - t.size.width / 2f, c.y + d + 6f))
         }
         overlay.pending?.let { drawCircle(amber, 16f, px(it), style = Stroke(4f)) }
         overlay.liveDot?.let {
@@ -198,7 +229,12 @@ fun RoomCanvas(
             drawCircle(Color.Black, 15f, h)
             drawCircle(Color.White, 11f, h)
             drawCircle(amber, 6f, h)
-            drawText(measurer, "Router", Offset((h.x + 16f).coerceAtMost(size.width - 60f), h.y - 8f), label)
+            val t = measurer.measureCapped(this, "Router", label, softWrap = false)      // unconstrained, then clamped: it no longer wraps at the edge
+            chip(t, clamp(t, if (h.x + 16f + t.size.width > size.width - 3f) h.x - 16f - t.size.width else h.x + 16f, h.y - 8f))
         }
     }
 }
+
+/** Canvas labels sit on a fixed-size map, so they follow the system font size only up to 1.3x (the surrounding text scales fully and wraps). */
+internal fun androidx.compose.ui.text.TextMeasurer.measureCapped(d: androidx.compose.ui.unit.Density, text: String, style: TextStyle, softWrap: Boolean = true, maxLines: Int = Int.MAX_VALUE, constraints: androidx.compose.ui.unit.Constraints = androidx.compose.ui.unit.Constraints()) =
+    measure(text, style, softWrap = softWrap, maxLines = maxLines, constraints = constraints, density = androidx.compose.ui.unit.Density(d.density, minOf(d.fontScale, 1.3f)))

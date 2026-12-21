@@ -76,6 +76,7 @@ class AdvisorTest {
         val weighted = advisor.advise(AdviceFacts(plan, at, fit, routerMovable = false, importantRooms = setOf(2), roomNames = mapOf(2 to "Office"))).of(ActionKind.ADD_EXTENDER)!!
         assertTrue("plain ${plain.at}", plain.at!!.x < 11.0)
         assertTrue("weighted ${weighted.at}", weighted.at!!.x > 11.0)
+        assertTrue(weighted.title, weighted.title.endsWith("at the marked spot") && !weighted.title.contains("("))
         val office = weighted.effect!!.rooms.first { it.room == 2 }
         assertTrue(office.important); assertEquals("Office", office.name)
         assertEquals(RoomVerdict.WEAK, office.before); assertTrue(office.afterPct > office.beforePct)
