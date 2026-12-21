@@ -1,5 +1,6 @@
 package com.example.wifisensemobile.viewmodel
 
+import com.example.wifisensemobile.text.plural
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.wifisensemobile.data.SavedSurvey
@@ -227,7 +228,7 @@ class MapViewModel(
         if (h == null) { _survey.update { it.copy(meshHosting = false, meshInfo = "") }; return }
         val running = h.phase != Phase.STOPPED
         val phones = h.peers.count { it.status == PeerStatus.ACTIVE }
-        val info = if (running) "Session ${h.code}: $phones phone(s) connected, ${h.totalSamples} reading(s) received." else "Session ended. ${h.totalSamples} reading(s) kept in this survey."
+        val info = if (running) "Session ${h.code}: ${plural(phones, "phone")} connected, ${plural(h.totalSamples, "reading")} received." else "Session ended. ${plural(h.totalSamples, "reading")} kept in this survey."
         val changed = h.points != lastMeshPoints
         lastMeshPoints = h.points
         _survey.update { s ->
@@ -252,7 +253,7 @@ class MapViewModel(
         if (_survey.value.meshHelper) {
             val info = when (h.status) {
                 HelperStatus.CALIBRATING -> "Calibrating: keep this phone right next to the host's phone."
-                else -> "Connected as ${h.role?.name?.lowercase()}. ${h.sent} reading(s) sent" + if (h.unacked > 0) ", ${h.unacked} waiting." else "."
+                else -> "Connected as ${h.role?.name?.lowercase()}. ${plural(h.sent, "reading")} sent" + if (h.unacked > 0) ", ${h.unacked} waiting." else "."
             }
             _survey.update { it.copy(meshTarget = h.target, meshInfo = info) }
         }
@@ -457,7 +458,7 @@ class MapViewModel(
         val pts = placed.map { it.item.copy(x = it.pos.x, y = it.pos.y) }
         if (s.meshHelper) pts.forEach { mesh?.submit(it) }
         _survey.update {
-            it.copy(points = it.points + pts, message = "Waypoint set. ${pts.size} reading(s) placed on your corrected path.").remodel()
+            it.copy(points = it.points + pts, message = "Waypoint set. ${plural(pts.size, "reading")} placed on your corrected path.").remodel()
         }
         publishWalk(null)
         viewModelScope.launch { persist() }
@@ -470,7 +471,7 @@ class MapViewModel(
         val dropped = w.pendingCount
         walk = null
         _survey.update {
-            it.copy(stepsUi = StepsUiState(), message = if (dropped > 0) "Walk ended. $dropped reading(s) after the last waypoint were dropped." else "Walk ended.")
+            it.copy(stepsUi = StepsUiState(), message = if (dropped > 0) "Walk ended. ${plural(dropped, "reading")} after the last waypoint ${if (dropped == 1) "was" else "were"} dropped." else "Walk ended.")
         }
     }
 

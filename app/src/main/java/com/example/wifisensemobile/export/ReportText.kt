@@ -1,5 +1,6 @@
 package com.example.wifisensemobile.export
 
+import com.example.wifisensemobile.text.plural
 import com.example.wifisensemobile.database.DiagnosisEntity
 import com.example.wifisensemobile.diagnose.Diagnosis
 import com.example.wifisensemobile.heatmap.HeatmapModel
@@ -22,7 +23,7 @@ object ReportText {
         add(ReportSection("Survey", listOfNotNull(
             "Network: ${anon.ssid(s.hotspotSsid)}" + if (anon.hide) "" else " (${anon.bssid(s.hotspotBssid)})",
             if (anon.hide) "Access point: ${anon.bssid(s.hotspotBssid)} (hashed)" else null,
-            "Plan: ${"%.1f".format(room.widthM)} x ${"%.1f".format(room.lengthM)} m, ${s.plan.rooms.size} room(s), ${s.walls.size} wall segment(s)",
+            "Plan: ${"%.1f".format(room.widthM)} x ${"%.1f".format(room.lengthM)} m, ${plural(s.plan.rooms.size, "room")}, ${plural(s.walls.size, "wall segment")}",
             "Readings: ${s.points.size}",
             "Created: " + SimpleDateFormat("d MMM yyyy HH:mm", Locale.getDefault()).format(Date(now))
         )))

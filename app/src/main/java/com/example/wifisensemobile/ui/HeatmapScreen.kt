@@ -1,5 +1,6 @@
 package com.example.wifisensemobile.ui
 
+import com.example.wifisensemobile.text.plural
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -114,8 +115,10 @@ fun HeatmapScreen(
     val shareState = share?.state?.collectAsStateWithLifecycle()?.value ?: ShareUiState()
     val cloudNow = share?.cloudState?.collectAsStateWithLifecycle()?.value
     val cloudReady = cloudNow != null && cloudNow.configured && cloudNow.keyState == com.example.wifisensemobile.cloud.KeyState.READY
+    val listState = androidx.compose.foundation.lazy.rememberLazyListState()
+    androidx.compose.runtime.LaunchedEffect(survey.stage) { listState.scrollToItem(0) }      // every step opens at its top
     LazyColumn(
-        Modifier.fillMaxSize(), contentPadding = ScreenPadding, verticalArrangement = ScreenGap
+        Modifier.fillMaxSize(), state = listState, contentPadding = ScreenPadding, verticalArrangement = ScreenGap
     ) {
         item {
             ScreenTitle(if (survey.meshHelper) "Helping a host" else "Signal survey")
@@ -180,7 +183,7 @@ private fun LazyListScope.planStep(vm: MapViewModel, s: SurveyUiState, saved: Li
         items(saved, key = { it.id }) { sv ->
             Panel {
                 Text(sv.name, fontWeight = FontWeight.SemiBold)
-                Hint("${formatMetres(sv.widthM)} x ${formatMetres(sv.lengthM)} m • ${sv.points} reading(s)")
+                Hint("${formatMetres(sv.widthM)} x ${formatMetres(sv.lengthM)} m • ${plural(sv.points, "reading")}")
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(Dimens.s)) {
                     OutlinedButton(onClick = { vm.loadSurvey(sv.id) }) { Text("Open") }
                     OutlinedButton(onClick = { vm.newSurveyOnPlan(sv.id) }) { Text("New survey on this plan") }

@@ -1,5 +1,6 @@
 package com.example.wifisensemobile.ui
 
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -72,7 +73,7 @@ private fun SignedOut(state: CloudUiState, a: CloudActions) {
     PasswordField(password, { password = it }, "Account password (6+ characters)")
     Row(horizontalArrangement = Arrangement.spacedBy(Dimens.s)) {
         Button(onClick = { a.signIn(email, password) }, enabled = !state.busy && email.isNotBlank() && password.isNotEmpty()) { Text("Sign in") }
-        OutlinedButton(onClick = { a.register(email, password) }, enabled = !state.busy && email.isNotBlank() && password.length >= 6) { Text("Create account") }
+        FilledTonalButton(onClick = { a.register(email, password) }, enabled = !state.busy && email.isNotBlank() && password.length >= 6) { Text("Create account") }
     }
     if (state.googleSupported) OutlinedButton(onClick = a.signInWithGoogle, enabled = !state.busy, modifier = Modifier.fillMaxWidth()) { Text("Sign in with Google") }
 }

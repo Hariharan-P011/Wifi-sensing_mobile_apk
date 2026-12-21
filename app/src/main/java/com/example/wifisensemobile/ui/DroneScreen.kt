@@ -1,5 +1,6 @@
 package com.example.wifisensemobile.ui
 
+import com.example.wifisensemobile.text.plural
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -47,7 +48,7 @@ fun DroneScreen(state: ScanUiState, onScan: () -> Unit, onAutoScan: (Boolean) ->
                 }
             } else {
                 Panel("Result") {
-                    Text("${state.droneFindings.size} possible drone link(s)", fontWeight = FontWeight.Bold, fontSize = 18.sp, color = Amber)
+                    Text("${plural(state.droneFindings.size, "possible drone link")}", fontWeight = FontWeight.Bold, fontSize = 18.sp, color = Amber)
                 }
             }
         }

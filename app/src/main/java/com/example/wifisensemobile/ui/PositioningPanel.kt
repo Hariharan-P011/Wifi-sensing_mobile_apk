@@ -1,5 +1,6 @@
 package com.example.wifisensemobile.ui
 
+import com.example.wifisensemobile.text.plural
 import android.Manifest
 import android.content.pm.PackageManager
 import android.os.Build
@@ -142,7 +143,7 @@ private fun StepsControls(vm: MapViewModel, st: StepsUiState, measuring: Boolean
 internal fun StepsPanelContent(st: StepsUiState, measuring: Boolean, onHere: () -> Unit, onStop: () -> Unit) {
     Hint(
         if (!st.walking) "1. Tap your spot on the plan, then press I'm here. 2. Walk; stop for a moment wherever you want a reading. 3. Tap the next known spot and press I'm here again."
-        else "Steps ${st.steps} • step length ${"%.2f".format(st.stepLengthM)} m • ${st.waitingReadings} reading(s) waiting for the next waypoint. " +
+        else "Steps ${st.steps} • step length ${"%.2f".format(st.stepLengthM)} m • ${plural(st.waitingReadings, "reading")} waiting for the next waypoint. " +
             "Dashed line: raw steps. Solid line: corrected."
     )
     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

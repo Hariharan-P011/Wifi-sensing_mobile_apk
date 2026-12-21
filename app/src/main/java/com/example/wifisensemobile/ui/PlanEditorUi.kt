@@ -1,5 +1,6 @@
 package com.example.wifisensemobile.ui
 
+import com.example.wifisensemobile.text.plural
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
@@ -139,7 +140,7 @@ fun PlanEditorPanel(state: EditorState, onEdit: ((EditorState) -> EditorState) -
     val alignNow = rememberUpdatedState(align)
     Canvas(
         modifier.fillMaxWidth().height(340.dp).clipToBounds()      // zoomed drawing must not spill over the controls
-            .semantics { contentDescription = "Floor plan editor. ${state.plan.rooms.size} room(s), ${state.plan.derivedWalls().size} wall segment(s)." }
+            .semantics { contentDescription = "Floor plan editor. ${plural(state.plan.rooms.size, "room")}, ${plural(state.plan.derivedWalls().size, "wall segment")}." }
             .onSizeChanged { canvasSize = it }
             .pointerInput(Unit) {
                 awaitEachGesture {

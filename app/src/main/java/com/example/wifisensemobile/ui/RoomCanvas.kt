@@ -1,5 +1,8 @@
 package com.example.wifisensemobile.ui
 
+import com.example.wifisensemobile.text.plural
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.aspectRatio
@@ -74,7 +77,9 @@ fun RoomCanvas(
     val teal = Teal
     val amber = Amber
     Canvas(
-        modifier.fillMaxWidth().aspectRatio(aspect).pointerInput(room) {
+        modifier.fillMaxWidth().aspectRatio(aspect)
+            .semantics { contentDescription = "Plan, ${"%.1f".format(room.widthM)} by ${"%.1f".format(room.lengthM)} metres, ${plural(points.size, "reading")}${if (hotspot != null) ", router marked" else ""}." }
+            .pointerInput(room) {
             detectTapGestures { tap ->
                 val (s, ox, oy) = layout(size.width.toFloat(), size.height.toFloat())
                 val x = ((tap.x - ox) / s).toDouble()

@@ -1,5 +1,8 @@
 package com.example.wifisensemobile.ui
 
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.contentDescription
+import com.example.wifisensemobile.text.plural
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Canvas
@@ -114,7 +117,7 @@ fun HostContent(state: HostState, payload: JoinPayload?, survey: SurveyUiState, 
                 if (shown.isEmpty()) Hint("Nobody yet. Waiting for helpers to scan the code.")
                 shown.forEachIndexed { i, p -> PeerRow(p, i, nowMs, a) }
                 val gone = state.peers.count { it.status == PeerStatus.LEFT }
-                if (gone > 0) Hint("$gone phone(s) left; their readings stay in the map.")
+                if (gone > 0) Hint("${plural(gone, "phone")} left; their readings stay in the map.")
             }
         }
         item { CalibrationPanel(state, nowMs, a) }
@@ -132,14 +135,22 @@ fun HostContent(state: HostState, payload: JoinPayload?, survey: SurveyUiState, 
                 state.anchors.filter { it.fluctuating }.forEach {
                     Text("Anchor at (${"%.1f".format(it.pos.x)}, ${"%.1f".format(it.pos.y)}) swings ${"%.0f".format(it.max - it.min)} dB (min ${"%.0f".format(it.min)}, median ${"%.0f".format(it.median)}, max ${"%.0f".format(it.max)}): the signal there fluctuates.", style = MaterialTheme.typography.bodySmall, color = Amber)
                 }
-                if (state.dropped > 0) Hint("${state.dropped} bad or unexpected message(s) ignored.")
+                if (state.dropped > 0) Hint("${plural(state.dropped, "bad or unexpected message")} ignored.")
             }
         }
         item {
+            var confirmStop by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableStateOf(false) }
+            if (confirmStop) androidx.compose.material3.AlertDialog(
+                onDismissRequest = { confirmStop = false },
+                title = { Text("Stop the session?") },
+                text = { Text("This ends the session for every phone. Readings already received stay in the survey.") },
+                confirmButton = { androidx.compose.material3.TextButton(onClick = { confirmStop = false; a.onStop() }) { Text("Stop session", color = Danger) } },
+                dismissButton = { androidx.compose.material3.TextButton(onClick = { confirmStop = false }) { Text("Keep running") } }
+            )
             if (state.phase == Phase.STOPPED) Button(onClick = a.onBack, modifier = Modifier.fillMaxWidth()) { Text("Back to the survey") }
             else Row(horizontalArrangement = Arrangement.spacedBy(Dimens.s)) {
                 OutlinedButton(onClick = a.onBack, modifier = Modifier.weight(1f)) { Text("Back to survey") }
-                Button(onClick = a.onStop, colors = ButtonDefaults.buttonColors(containerColor = Danger), modifier = Modifier.weight(1f)) { Text("Stop session") }
+                Button(onClick = { confirmStop = true }, colors = ButtonDefaults.buttonColors(containerColor = Danger), modifier = Modifier.weight(1f)) { Text("Stop session") }
             }
             Hint("Back keeps the session running (see the notification). Stop ends it for every phone.")
         }
@@ -163,7 +174,7 @@ private fun PeerRow(p: PeerView, index: Int, nowMs: Long, a: HostActions) {
                 }
                 PeerStatus.APPROVED -> Hint("Approved (digits ${p.digits}). Joining...")
                 else -> {
-                    Hint("Seen ${ago(nowMs, p.lastSeenMs)} • ${p.sampleCount} reading(s) • offset ${offsetText(p)}")
+                    Hint("Seen ${ago(nowMs, p.lastSeenMs)} • ${plural(p.sampleCount, "reading")} • offset ${offsetText(p)}")
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(Dimens.s)) {
                         FilterChip(p.role == Role.ROAMER, { a.onRole(p.peer, Role.ROAMER) }, { Text("Roamer") })
                         FilterChip(p.role == Role.ANCHOR, { a.onRole(p.peer, Role.ANCHOR) }, { Text("Anchor") })
@@ -203,7 +214,7 @@ private fun CalibrationPanel(state: HostState, nowMs: Long, a: HostActions) {
 @Composable
 fun QrView(text: String, modifier: Modifier = Modifier) {
     val modules = remember(text) { QrCode.modules(text) }
-    Canvas(modifier.background(Color.White)) {
+    Canvas(modifier.background(Color.White).semantics { contentDescription = "QR code to join the session. The code and words are written beside it." }) {
         val n = modules.size
         val cell = size.minDimension / (n + 2)
         for (y in 0 until n) for (x in 0 until n) if (modules[y][x]) drawRect(Color.Black, Offset((x + 1) * cell, (y + 1) * cell), Size(cell + 0.5f, cell + 0.5f))

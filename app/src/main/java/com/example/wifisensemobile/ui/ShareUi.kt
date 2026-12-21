@@ -1,5 +1,8 @@
 package com.example.wifisensemobile.ui
 
+import com.example.wifisensemobile.text.plural
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.contentDescription
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -87,7 +90,7 @@ private fun SharedPlan(b: SurveyBundle) {
     val maxY = max(b.lengthM, all.maxOfOrNull { it.y } ?: 0.0).coerceAtLeast(1.0)
     val fill = MaterialTheme.colorScheme.surfaceVariant; val line = MaterialTheme.colorScheme.outline
     val measurer = rememberTextMeasurer(); val textColor = MaterialTheme.colorScheme.onSurface
-    Canvas(Modifier.fillMaxWidth().aspectRatio((maxX / maxY).toFloat().coerceIn(0.5f, 2f))) {
+    Canvas(Modifier.fillMaxWidth().aspectRatio((maxX / maxY).toFloat().coerceIn(0.5f, 2f)).semantics { contentDescription = "Shared plan with ${plural(b.points.size, "reading")}, each labelled in dBm." }) {
         val sc = min(size.width / maxX.toFloat(), size.height / maxY.toFloat())
         fun o(x: Double, y: Double) = Offset(x.toFloat() * sc, y.toFloat() * sc)
         for (r in rooms) {

@@ -1,5 +1,10 @@
 package com.example.wifisensemobile.ui
 
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.contentDescription
+import com.example.wifisensemobile.text.plural
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -68,7 +73,7 @@ fun NetworksScreen(
                     Switch(checked = state.autoScan, onCheckedChange = onAutoScan)
                 }
                 Text(state.status, style = MaterialTheme.typography.bodySmall)
-                Hint("Last update: ${state.lastUpdated} • ${state.networks.size} access points")
+                Hint("Last update: ${state.lastUpdated} • ${plural(state.networks.size, "access point")}")
             }
         }
         item {
@@ -86,7 +91,7 @@ fun NetworksScreen(
                         Text("Ch ${rec.best.channel}", fontSize = 32.sp, fontWeight = FontWeight.Bold, color = Teal)
                         Column {
                             Text("${rec.best.level.label} congestion", color = levelColor(rec.best.level), fontWeight = FontWeight.SemiBold)
-                            Hint("${rec.best.score}/100 • ${rec.best.overlappingAps} overlapping AP(s)")
+                            Hint("${rec.best.score}/100 • ${plural(rec.best.overlappingAps, "overlapping AP")}")
                         }
                     }
                     Text(rec.message)
@@ -120,11 +125,11 @@ fun NetworksScreen(
                 val h = state.securityHints.values.flatten()
                 val open = h.count { it.code == "OPEN" }; val weak = h.count { it.code in setOf("WEP", "WPA1", "TKIP") }
                 val wps = h.count { it.code == "WPS" }; val look = h.count { it.code.startsWith("LOOKALIKE") }
-                if (open > 0) Text("$open open network(s) with no password.")
-                if (weak > 0) Text("$weak network(s) with outdated security (WEP, WPA1 or TKIP only).")
-                if (wps > 0) Text("$wps network(s) advertising WPS.")
-                if (look > 0) Text("$look look-alike(s) of the network you are connected to.", color = Amber)
-                if (state.movingAps.isNotEmpty()) Text("${state.movingAps.size} access point(s) look moving or temporary.")
+                if (open > 0) Text("${plural(open, "open network")} with no password.")
+                if (weak > 0) Text("${plural(weak, "network")} with outdated security (WEP, WPA1 or TKIP only).")
+                if (wps > 0) Text("${plural(wps, "network")} advertising WPS.")
+                if (look > 0) Text("${plural(look, "look-alike")} of the network you are connected to.", color = Amber)
+                if (state.movingAps.isNotEmpty()) Text("${plural(state.movingAps.size, "access point")} look${if (state.movingAps.size == 1) "s" else ""} moving or temporary.")
                 Hint("Hints only, from what each network advertises. Nothing is probed or connected to. Repeaters, guest networks and phone hotspots trigger some of them legitimately.")
             }
         }
@@ -152,15 +157,17 @@ private fun NetworkCard(n: WifiNetwork, state: ScanUiState, onMyHotspot: (String
         state.movingAps[n.bssid.lowercase()]?.let { Text("Possibly a moving or temporary access point: ${it.joinToString("; ").lowercase()}.", style = MaterialTheme.typography.bodySmall, color = Amber) }
         state.securityHints[n.bssid.lowercase()]?.forEach { Text("Hint: ${it.text}", style = MaterialTheme.typography.bodySmall, color = if (it.severity >= 2) Danger else Amber) }
         Hint(n.capabilities)
-        if (mine) Button(onClick = { onMyHotspot(null) }) { Icon(Icons.Filled.Check, null, Modifier.size(18.dp)); Spacer(Modifier.width(Dimens.s)); Text("This is my hotspot") }
-        else OutlinedButton(onClick = { onMyHotspot(n.bssid) }) { Text("This is my hotspot") }
+        val sel = Modifier.semantics { selected = mine; stateDescription = if (mine) "Selected" else "Not selected" }
+        if (mine) Button(onClick = { onMyHotspot(null) }, modifier = sel) { Icon(Icons.Filled.Check, null, Modifier.size(18.dp)); Spacer(Modifier.width(Dimens.s)); Text("This is my hotspot") }
+        else OutlinedButton(onClick = { onMyHotspot(n.bssid) }, modifier = sel) { Text("This is my hotspot") }
     }
 }
 
 @Composable
 private fun ChannelChart(items: List<ChannelCongestion>, recommended: Int?, mine: Int?) {
     if (items.isEmpty()) { Hint("No data yet."); return }
-    Row(Modifier.fillMaxWidth().height(150.dp), horizontalArrangement = Arrangement.spacedBy(2.dp), verticalAlignment = Alignment.Bottom) {
+    Row(Modifier.fillMaxWidth().height(150.dp).semantics { contentDescription = "Channel congestion chart. " + items.joinToString(". ") { "Channel ${it.channel}: ${it.level.label}, ${it.score} of 100" } + (recommended?.let { ". Best channel: $it." } ?: "") },
+        horizontalArrangement = Arrangement.spacedBy(2.dp), verticalAlignment = Alignment.Bottom) {
         items.forEach { c ->
             Column(Modifier.weight(1f).fillMaxHeight(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Bottom) {
                 Box(
