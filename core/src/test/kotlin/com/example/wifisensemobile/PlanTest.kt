@@ -40,6 +40,12 @@ class PlanTest {
         assertEquals(5.0, b.widthM, 0.0); assertEquals(4.0, b.lengthM, 0.0)
     }
 
+    @Test fun sliversBesideADoorAreDropped() {
+        // door from x=0.1 to x=3.9 on a 4 m edge leaves two 0.1 m stubs: no walls for them
+        val plan = Plan.rectangle(4.0, 3.0).copy(openings = listOf(Opening(Point2(0.1, 0.0), Point2(3.9, 0.0))))
+        assertEquals(0, plan.derivedWalls().count { it.y1 == 0.0 && it.y2 == 0.0 })
+    }
+
     @Test fun openingCutsAGapOutOfTheEdge() {
         // 4 m top edge, door from x=1 to x=2: pieces 0..1 and 2..4
         val plan = Plan.rectangle(4.0, 3.0).copy(openings = listOf(Opening(Point2(1.0, 0.0), Point2(2.0, 0.0))))

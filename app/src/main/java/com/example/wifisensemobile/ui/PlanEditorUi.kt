@@ -174,9 +174,8 @@ fun PlanEditorPanel(state: EditorState, onEdit: ((EditorState) -> EditorState) -
                                 moved = true
                                 claimed = onEditNow.value { it.dragBegin(x.toWorld(down.position), tol) }.dragging
                             }
-                            if (moved) {
-                                if (claimed) onEditNow.value { it.dragMove(x.toWorld(ch.position), tol) }
-                                else view = x.copy(offset = x.offset + (ch.position - ch.previousPosition))
+                            if (moved && claimed) {            // an unclaimed one-finger drag is left to the page scroll; two fingers pan and zoom the plan
+                                onEditNow.value { it.dragMove(x.toWorld(ch.position), tol) }
                                 ch.consume()
                             }
                         }

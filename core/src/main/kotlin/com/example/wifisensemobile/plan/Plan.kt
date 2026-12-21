@@ -38,7 +38,7 @@ data class Plan(
         val seen = HashSet<String>()
         fun add(a: Point2, b: Point2, m: WallMaterial, cut: Boolean) {
             val parts = if (cut) Geometry.cutOpenings(a, b, openings) else listOf(a to b)
-            for ((p, q) in parts) if (seen.add(Geometry.key(p, q))) out += Wall(p.x, p.y, q.x, q.y, m)
+            for ((p, q) in parts) if ((!cut || p.distanceTo(q) >= MIN_WALL_M) && seen.add(Geometry.key(p, q))) out += Wall(p.x, p.y, q.x, q.y, m)   // slivers left beside a door are dropped
         }
         for (r in rooms) Geometry.edges(r.vertices).forEach { (a, b) -> add(a, b, r.material, true) }
         for (w in walls) add(w.a, w.b, w.material, true)
@@ -62,6 +62,7 @@ data class Plan(
     fun contains(p: Point2): Boolean = rooms.any { Geometry.pointInPolygon(p, it.vertices) }
 
     companion object {
+        private const val MIN_WALL_M = 0.2
         fun rectangle(widthM: Double, lengthM: Double, material: WallMaterial = WallMaterial.DRYWALL) =
             Plan(rooms = listOf(PlanRoom(Geometry.rect(Point2(0.0, 0.0), Point2(widthM, lengthM)), material)))
     }
