@@ -134,7 +134,7 @@ fun RoomCanvas(
             if (text.isEmpty()) return@forEachIndexed
             val mid = Offset((px(w.a).x + px(w.b).x) / 2f, (px(w.a).y + px(w.b).y) / 2f)
             val layout = measurer.measure(text, label)
-            val at = Offset(mid.x + 6f, mid.y + 4f)
+            val at = Offset((mid.x + 6f).coerceIn(0f, (size.width - layout.size.width).coerceAtLeast(0f)), (mid.y + 4f).coerceIn(0f, (size.height - layout.size.height).coerceAtLeast(0f)))
             drawRect(Color(0xCC000000), at, Size(layout.size.width.toFloat(), layout.size.height.toFloat()))
             drawText(layout, color = wallColor, topLeft = at)
         }

@@ -559,7 +559,7 @@ private fun RoomList(rooms: List<com.example.wifisensemobile.recommend.RoomStatu
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             StarToggle(r.name, r.important) { onStar(r.room, it) }
             Text(r.name, Modifier.weight(1f), fontWeight = if (r.important) FontWeight.SemiBold else FontWeight.Normal)
-            Text(r.verdict.label + if (numbers) " (${r.goodPct}% good)" else "", color = color, fontWeight = FontWeight.SemiBold)
+            Text(r.verdict.label + if (numbers) " (${r.goodPct}%)" else "", color = color, fontWeight = FontWeight.SemiBold)
         }
     }
 }
