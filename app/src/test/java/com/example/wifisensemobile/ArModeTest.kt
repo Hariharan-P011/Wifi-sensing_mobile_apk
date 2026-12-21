@@ -38,7 +38,7 @@ class ArModeTest {
         shadowOf(ctx.getSystemService(Context.WIFI_SERVICE) as WifiManager).setScanResults(emptyList())
         val db = Room.inMemoryDatabaseBuilder(ctx, WifiDatabase::class.java).allowMainThreadQueries().build()
         val scans = ScanRepository(ctx, WifiScanner(ctx), db.wifiScanDao(), CoroutineScope(SupervisorJob()))
-        val vm = MapViewModel(scans, SurveyRepository(db), MemoryPositioningPrefs(), arAvailable = true)
+        val vm = MapViewModel(scans, SurveyRepository(db), MemoryPositioningPrefs(), arAvailable = true, modelDispatcher = kotlinx.coroutines.Dispatchers.Unconfined)
         vm.setPlan(Plan.rectangle(10.0, 6.0)); vm.confirmPlan(); vm.placeHotspot(Point2(1.0, 1.0))
         vm.chooseHotspotNetwork(WifiNetwork("Hot", "aa:bb:cc:dd:ee:ff", -50, 2437, 6, "[ESS]"))
         vm.confirmHotspot()

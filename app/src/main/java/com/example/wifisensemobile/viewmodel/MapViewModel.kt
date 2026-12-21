@@ -52,7 +52,11 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.withLock
 import com.example.wifisensemobile.mesh.HelperStatus
 import com.example.wifisensemobile.mesh.HelperState
 import com.example.wifisensemobile.mesh.HostState
@@ -171,6 +175,8 @@ class MapViewModel(
     private val sensors: MotionSensors = NoMotionSensors,
     private val backdrops: BackdropFiles = NoBackdropFiles,
     private val mesh: MeshController? = null,
+    /** Where the heatmap model (leave-one-out fits, kriging) is computed; tests pass an immediate one. */
+    private val modelDispatcher: kotlinx.coroutines.CoroutineDispatcher = Dispatchers.Default,
     private val clock: () -> Long = SystemClock::elapsedRealtime
 ) : ViewModel() {
     val scan: StateFlow<ScanUiState> = scans.state
@@ -190,7 +196,26 @@ class MapViewModel(
 
     private var lastMeshPoints: List<SurveyPoint> = emptyList()
 
+    /** What the heatmap model depends on; null while there is too little to build one. */
+    private data class ModelInput(val room: Room, val hotspot: Point2, val points: List<SurveyPoint>, val plan: Plan)
+
+    private fun SurveyUiState.modelInput(): ModelInput? {
+        val r = room ?: return null
+        val hs = hotspotPos ?: return null
+        val band = heightBand?.takeIf { it in HeightBand.available(points) }
+        val pts = band?.let { HeightBand.slice(points, it) } ?: points
+        return if (pts.size < HeatmapModel.MIN_POINTS_FOR_MAP) null else ModelInput(r, hs, pts, plan)
+    }
+
     init {
+        // Heavy fit off the main thread, latest inputs only: an older run is cancelled when the readings change again.
+        viewModelScope.launch(modelDispatcher) {
+            _survey.map { it.modelInput() }.distinctUntilChanged().collectLatest { inp ->
+                inp ?: return@collectLatest
+                val m = WallModel.build(inp.room, inp.hotspot, inp.points, inp.plan.modelWalls(), volumes = inp.plan.volumes())
+                _survey.update { cur -> if (cur.modelInput() == inp) cur.copy(grid = m.grid, fit = m.fit, uncertainty = m.uncertainty) else cur }
+            }
+        }
         mesh?.let { m ->
             viewModelScope.launch { m.host.collect(::onHost) }
             viewModelScope.launch { m.helper.collect(::onHelper) }
@@ -605,20 +630,21 @@ class MapViewModel(
         val layer = if (layer in listOf(LAYER_HOTSPOT, LAYER_BEST, LAYER_UNCERTAINTY, LAYER_INTERFERENCE, LAYER_SPEED) || others.any { it.bssid == layer }) layer else LAYER_HOTSPOT
         val next = Guidance.nextSpotByUncertainty(plan, hs, points) ?: Guidance.nextSpot(plan, points.map { it.pos }, hs)
         if (pts.size < HeatmapModel.MIN_POINTS_FOR_MAP) return copy(grid = null, fit = null, uncertainty = null, nextSpot = next, apMaps = others, layer = layer, heightBand = band)
-        val m = WallModel.build(r, hs, pts, plan.modelWalls(), volumes = plan.volumes())
-        return copy(grid = m.grid, fit = m.fit, uncertainty = m.uncertainty, nextSpot = next, apMaps = others, layer = layer, heightBand = band)
+        return copy(nextSpot = next, apMaps = others, layer = layer, heightBand = band)   // grid/fit/uncertainty follow from the model job in init
     }
 
     // ---------------------------------------------------------------- storage
 
-    private suspend fun persist() {
+    private val persistLock = kotlinx.coroutines.sync.Mutex()
+
+    private suspend fun persist() = persistLock.withLock {      // one save at a time; the state is read inside, so a second one sees the id the first stored
         val s = _survey.value
-        if (s.meshHelper) return
+        if (s.meshHelper) return@withLock
         mesh?.setHostReadings(s.points.filter { it.sessionId == null }.map { it.pos })
-        val room = s.room ?: return
-        val hs = s.hotspotPos ?: return
+        s.room ?: return@withLock
+        val hs = s.hotspotPos ?: return@withLock
         val id = surveys.save(s.savedSurveyId, s.plan, hs, s.hotspotSsid, s.hotspotBssid, s.points, s.backdrop)
-        if (s.savedSurveyId == null) _survey.update { it.copy(savedSurveyId = id) }
+        if (s.savedSurveyId != id) _survey.update { it.copy(savedSurveyId = id) }
     }
 
     fun loadSurvey(id: Long) = viewModelScope.launch {

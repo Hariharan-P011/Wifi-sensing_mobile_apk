@@ -49,7 +49,7 @@ class StepsModeTest {
         shadowOf(ctx.getSystemService(Context.WIFI_SERVICE) as WifiManager).setScanResults(emptyList())
         val db = Room.inMemoryDatabaseBuilder(ctx, WifiDatabase::class.java).allowMainThreadQueries().build()
         val scans = ScanRepository(ctx, WifiScanner(ctx), db.wifiScanDao(), CoroutineScope(SupervisorJob()))
-        return MapViewModel(scans, SurveyRepository(db), MemoryPositioningPrefs(), false, sensors) { now }
+        return MapViewModel(scans, SurveyRepository(db), MemoryPositioningPrefs(), false, sensors, modelDispatcher = kotlinx.coroutines.Dispatchers.Unconfined) { now }
     }
 
     @Test fun walkIsCorrectedToTheSecondWaypoint() {

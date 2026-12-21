@@ -66,7 +66,8 @@ class SurveyRepository(private val db: WifiDatabase) {
         backdrop: Backdrop? = null
     ): Long = db.withTransaction {
         val room = plan.bounds() ?: Room(1.0, 1.0)
-        val surveyId = id ?: dao.insertSurvey(
+        val existing = id?.takeIf { dao.survey(it) != null }       // a survey deleted meanwhile (e.g. by sync) is saved as a new one, not as orphan rows
+        val surveyId = existing ?: dao.insertSurvey(
             SurveyEntity(
                 name = "Room ${formatMetres(room.widthM)} x ${formatMetres(room.lengthM)} m, " +
                     SimpleDateFormat("d MMM HH:mm", Locale.getDefault()).format(Date()),
@@ -75,7 +76,7 @@ class SurveyRepository(private val db: WifiDatabase) {
                 syncId = newSyncId(), updatedAt = System.currentTimeMillis()
             )
         )
-        if (id != null) { dao.setSize(surveyId, room.widthM, room.lengthM); dao.touch(surveyId, System.currentTimeMillis()) }
+        if (existing != null) { dao.setSize(surveyId, room.widthM, room.lengthM); dao.touch(surveyId, System.currentTimeMillis()) }
         dao.setBackdrop(surveyId, backdrop?.file, backdrop?.mPerPx, backdrop?.alpha ?: 0.5, backdrop?.offsetX ?: 0.0, backdrop?.offsetY ?: 0.0, backdrop?.rotationDeg ?: 0.0)
         dao.deleteReadings(surveyId)
         dao.deletePoints(surveyId)

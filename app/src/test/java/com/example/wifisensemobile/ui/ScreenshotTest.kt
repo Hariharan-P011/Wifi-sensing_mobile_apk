@@ -174,7 +174,7 @@ class ScreenshotTest {
         val ctx = ApplicationProvider.getApplicationContext<Context>()
         shadowOf(ctx.getSystemService(Context.WIFI_SERVICE) as WifiManager).setScanResults(emptyList())
         val db = Room.inMemoryDatabaseBuilder(ctx, WifiDatabase::class.java).allowMainThreadQueries().build()
-        return MapViewModel(ScanRepository(ctx, WifiScanner(ctx), db.wifiScanDao(), CoroutineScope(SupervisorJob())), SurveyRepository(db))
+        return MapViewModel(ScanRepository(ctx, WifiScanner(ctx), db.wifiScanDao(), CoroutineScope(SupervisorJob())), SurveyRepository(db), modelDispatcher = kotlinx.coroutines.Dispatchers.Unconfined)
     }
 
     private fun mapViewModel(results: Boolean = false): MapViewModel {
@@ -196,7 +196,7 @@ class ScreenshotTest {
         val walls = listOf(Wall(2.0, 0.0, 2.0, 2.6, WallMaterial.DRYWALL), Wall(4.2, 1.2, 4.2, 4.0, WallMaterial.BRICK))
         val id = runBlocking { surveys.save(null, Plan.rectangle(6.0, 4.0).copy(walls = walls), hotspot, "HomeNet", "aa:bb:cc:00:00:01", points) }
         runBlocking { db.surveyDao().rename(id, "Living room") } // default name has the clock time in it
-        return MapViewModel(scans, surveys).also { vm ->
+        return MapViewModel(scans, surveys, modelDispatcher = kotlinx.coroutines.Dispatchers.Unconfined).also { vm ->
             vm.loadSurvey(id)
             repeat(100) {
                 shadowOf(Looper.getMainLooper()).idle()

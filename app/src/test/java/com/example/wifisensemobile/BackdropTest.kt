@@ -78,7 +78,7 @@ class BackdropTest {
         val db = androidx.room.Room.inMemoryDatabaseBuilder(ctx, com.example.wifisensemobile.database.WifiDatabase::class.java).allowMainThreadQueries().build()
         val scans = com.example.wifisensemobile.data.ScanRepository(ctx, com.example.wifisensemobile.scanner.WifiScanner(ctx), db.wifiScanDao(), kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob()))
         val repo = com.example.wifisensemobile.data.SurveyRepository(db)
-        val vm = com.example.wifisensemobile.viewmodel.MapViewModel(scans, repo, backdrops = FakeFiles())
+        val vm = com.example.wifisensemobile.viewmodel.MapViewModel(scans, repo, backdrops = FakeFiles(), modelDispatcher = kotlinx.coroutines.Dispatchers.Unconfined)
         vm.setBackdropFromUri(Uri.EMPTY)
         for (i in 1..100) { org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle(); if (vm.survey.value.backdrop != null) break; Thread.sleep(20) }
         vm.setAligningPhoto(true)
@@ -100,7 +100,7 @@ class BackdropTest {
         val db = androidx.room.Room.inMemoryDatabaseBuilder(ctx, com.example.wifisensemobile.database.WifiDatabase::class.java).allowMainThreadQueries().build()
         val scans = com.example.wifisensemobile.data.ScanRepository(ctx, com.example.wifisensemobile.scanner.WifiScanner(ctx), db.wifiScanDao(), kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob()))
         val files = FakeFiles()
-        val vm = com.example.wifisensemobile.viewmodel.MapViewModel(scans, com.example.wifisensemobile.data.SurveyRepository(db), backdrops = files)
+        val vm = com.example.wifisensemobile.viewmodel.MapViewModel(scans, com.example.wifisensemobile.data.SurveyRepository(db), backdrops = files, modelDispatcher = kotlinx.coroutines.Dispatchers.Unconfined)
         vm.setBackdropFromUri(Uri.EMPTY)
         for (i in 1..100) { org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle(); if (vm.survey.value.backdrop != null) break; Thread.sleep(20) }
         assertNull(vm.survey.value.backdrop!!.mPerPx)                          // picked but unscaled

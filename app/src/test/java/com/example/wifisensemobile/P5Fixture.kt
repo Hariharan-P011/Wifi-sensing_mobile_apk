@@ -60,7 +60,7 @@ object P5Fixture {
         val scans = ScanRepository(ctx, WifiScanner(ctx), db.wifiScanDao(), CoroutineScope(SupervisorJob()))
         val id = runBlocking { surveys.save(null, plan, hotspot, "HomeNet", HOTSPOT_BSSID, points) }
         runBlocking { db.surveyDao().rename(id, "Flat") }
-        return MapViewModel(scans, surveys).also { vm ->
+        return MapViewModel(scans, surveys, modelDispatcher = kotlinx.coroutines.Dispatchers.Unconfined).also { vm ->
             vm.loadSurvey(id)
             repeat(100) {
                 shadowOf(Looper.getMainLooper()).idle()
