@@ -111,13 +111,14 @@ private class ArHost(
                 return fail("AR could not start: ${e.javaClass.simpleName}. Use Steps mode.")
             }
         }
-        try { session?.resume() } catch (e: Exception) { session = null; return fail("Camera not available for AR (is another app using it?).") }
+        try { session?.resume() } catch (e: Exception) { session?.close(); session = null; return fail("Camera not available for AR (is another app using it?).") }
         view.onResume()
     }
 
     fun pause() { view.onPause(); session?.pause() }
 
-    fun close() { session?.close(); session = null }
+    /** Pausing the view first waits for the GL thread to stop drawing, so it never touches a closed session. */
+    fun close() { view.onPause(); session?.close(); session = null }
 
     private fun fail(msg: String) { main.post { onError(msg) } }
 
