@@ -105,6 +105,14 @@ class CloudControllerTest {
         assertNull(b.store.misc["key"])
     }
 
+    @Test fun anExistingKeyIsNeverOverwritten() {
+        val b = FakeBackend(); val c = controller(b)
+        c.signIn("me@example.com", "pw"); await(c) { it.keyState == KeyState.NEEDS_CREATE }
+        val other = byteArrayOf(1, 2, 3); b.store.misc["key"] = other          // another phone created it meanwhile
+        c.createPassphrase("correct horse battery staple", "correct horse battery staple"); await(c) { it.error != null }
+        assertTrue(other.contentEquals(b.store.misc["key"])); assertEquals(KeyState.NEEDS_UNLOCK, c.state.value.keyState)
+    }
+
     @Test fun wrongPasswordShowsAFriendlyError() {
         val c = controller(FakeBackend())
         c.signIn("me@example.com", "nope"); await(c) { it.error != null }

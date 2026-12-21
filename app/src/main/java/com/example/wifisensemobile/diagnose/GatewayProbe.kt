@@ -24,9 +24,9 @@ class AndroidGatewayProbe(private val scanner: WifiScanner) : GatewayProbe {
 
     private fun ping(ip: String): GatewayStats? = try {
         val p = ProcessBuilder("/system/bin/ping", "-c", "10", "-i", "0.2", "-W", "1", ip).redirectErrorStream(true).start()
-        val out = p.inputStream.bufferedReader().readText()
-        if (!p.waitFor(10, TimeUnit.SECONDS)) { p.destroy(); null }
-        else PingParser.parse(out)?.takeIf { it.received > 0 }          // nothing back: try TCP before calling it loss (ICMP may be blocked)
+        // wait first (with the time limit), then read: the output is a few lines, so the pipe cannot fill, and a hung ping is killed
+        if (!p.waitFor(10, TimeUnit.SECONDS)) { p.destroyForcibly(); null }
+        else PingParser.parse(p.inputStream.bufferedReader().readText())?.takeIf { it.received > 0 }          // nothing back: try TCP before calling it loss (ICMP may be blocked)
     } catch (_: Exception) { null }
 
     private fun tcp(net: Network, ip: String, port: Int): GatewayStats? {

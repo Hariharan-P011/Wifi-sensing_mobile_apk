@@ -96,6 +96,10 @@ class CloudController(
         run("Creating key...") {
             val key = CloudCrypto.randomKey()
             val record = withContext(Dispatchers.Default) { KeyWrap.wrap(key, passphrase) }
+            if (backend.store()!!.getMisc(KEY_NAME) != null) {      // another phone made one meanwhile: never overwrite it (that would lock out its data)
+                _state.update { it.copy(keyState = KeyState.NEEDS_UNLOCK) }
+                throw CloudCryptoException("This account already has a recovery passphrase. Enter it to unlock.")
+            }
             backend.store()!!.putMisc(KEY_NAME, record)
             vault.store(u.uid, key)
             _state.update { it.copy(keyState = KeyState.READY, message = "Recovery passphrase set") }

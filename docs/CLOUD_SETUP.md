@@ -32,7 +32,7 @@ Then (no global install; `npx` fetches the tool temporarily):
 npx firebase-tools login
 npx firebase-tools deploy --only firestore:rules,storage --project <your-project-id>
 ```
-Rules in the repo: `firestore.rules` (users read/write only `users/{uid}/...`, metadata fields limited to updatedAt, deleted, size) and `storage.rules` (own folder only; `shared/{id}` readable by anyone who knows the id, no listing, 6 MiB limit, everything else denied).
+Rules in the repo: `firestore.rules` (users read/write only `users/{uid}/...`, metadata fields limited to updatedAt, deleted, size) and `storage.rules` (own `surveys/` and `misc/` objects only; the wrapped key `misc/key` is create-only, never overwritten; `shared/{id}` readable by anyone who knows the id, no listing, 6 MiB limit, everything else denied).
 
 ## 4. Build and test
 `./gradlew.bat assembleCloudDebug` now applies the google-services plugin automatically because the file exists (`assembleOfflineDebug` builds the app without any of this). Install on two phones, then check:

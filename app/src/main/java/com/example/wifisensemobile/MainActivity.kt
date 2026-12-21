@@ -29,6 +29,7 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         val factory = appViewModelFactory(container)
         sharedLink = intent?.data?.toString()
+        consumeLink()
         setContent {
             WifiSenseTheme { WifiSenseApp(factory, onScan = ::requestScan, sharedLink = sharedLink, onCloseShared = { sharedLink = null }) }
         }
@@ -39,7 +40,11 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: android.content.Intent) {
         super.onNewIntent(intent)
         intent.data?.let { sharedLink = it.toString() }
+        setIntent(intent); consumeLink()
     }
+
+    /** The link is handled once: clear it from the activity's intent so a recreate (rotation, process restore) does not reopen it. */
+    private fun consumeLink() { setIntent(android.content.Intent(intent).setData(null)) }
 
     override fun onDestroy() {
         super.onDestroy()

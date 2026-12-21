@@ -26,6 +26,7 @@ import kotlin.coroutines.resumeWithException
 private suspend fun <T> Task<T>.await(): T = suspendCancellableCoroutine { c ->
     addOnSuccessListener { c.resume(it) }
     addOnFailureListener { c.resumeWithException(it) }
+    addOnCanceledListener { c.cancel(kotlin.coroutines.cancellation.CancellationException("Task cancelled")) }
 }
 
 /**

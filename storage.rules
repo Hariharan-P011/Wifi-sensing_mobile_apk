@@ -2,10 +2,19 @@ rules_version = '2';
 // Only ciphertext is ever stored. Size limit 6 MiB per object.
 service firebase.storage {
   match /b/{bucket}/o {
-    // The user's own surveys and small objects ("key", "diagnoses").
-    match /users/{uid}/{allPaths=**} {
+    // The user's own surveys and the "diagnoses" object (anything else under users/ is denied below).
+    match /users/{uid}/surveys/{id} {
       allow read, delete: if request.auth != null && request.auth.uid == uid;
       allow write: if request.auth != null && request.auth.uid == uid && request.resource.size <= 6291456;
+    }
+    match /users/{uid}/misc/diagnoses {
+      allow read, delete: if request.auth != null && request.auth.uid == uid;
+      allow write: if request.auth != null && request.auth.uid == uid && request.resource.size <= 6291456;
+    }
+    // The wrapped data key is create-only: overwriting it would lock the user out of everything already uploaded. Delete stays for account deletion.
+    match /users/{uid}/misc/key {
+      allow read, delete: if request.auth != null && request.auth.uid == uid;
+      allow create: if request.auth != null && request.auth.uid == uid && request.resource.size <= 6291456;
     }
     // Shared copies: anyone who knows the (unguessable) object id can read one object; there is no listing.
     // Writing needs an account, the object must name its owner, and it cannot be overwritten by someone else.
