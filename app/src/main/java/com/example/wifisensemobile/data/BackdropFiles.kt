@@ -18,6 +18,10 @@ interface BackdropFiles {
     fun delete(name: String)
     /** A separate copy, for "new survey on this plan" (deleting one survey must not remove the other's photo). */
     fun duplicate(name: String): String?
+    /** The stored JPEG as bytes (cloud upload), or null. */
+    fun readBytes(name: String): ByteArray? = null
+    /** Stores a JPEG that came from the cloud after checking it decodes as a reasonably sized image. Returns its file name or null. */
+    fun saveBytes(bytes: ByteArray): String? = null
 
     companion object { const val MAX_SIDE = 2048 }
 }
@@ -71,6 +75,17 @@ class PrivateBackdropFiles(context: Context) : BackdropFiles {
     override fun load(name: String): Bitmap? = file(name).takeIf { it.exists() }?.let { BitmapFactory.decodeFile(it.path) }
 
     override fun delete(name: String) { file(name).delete() }
+
+    override fun readBytes(name: String): ByteArray? = file(name).takeIf { it.exists() }?.readBytes()
+
+    override fun saveBytes(bytes: ByteArray): String? {
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+        if (bounds.outWidth <= 0 || bounds.outHeight <= 0 || max(bounds.outWidth, bounds.outHeight) > 8192) return null
+        val name = "bd_${UUID.randomUUID()}.jpg"
+        file(name).writeBytes(bytes)
+        return name
+    }
 
     override fun duplicate(name: String): String? {
         val src = file(name).takeIf { it.exists() } ?: return null

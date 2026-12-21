@@ -19,4 +19,5 @@ dependencies {
     // Mesh protocol messages (JSON). api: the app builds on the same types.
     api("org.jetbrains.kotlinx:kotlinx-serialization-json:1.9.0")
     testImplementation("junit:junit:4.13.2")
+    testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-core:1.10.2")
 }

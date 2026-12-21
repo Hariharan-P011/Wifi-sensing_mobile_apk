@@ -135,6 +135,31 @@ class MigrationTest {
         } finally { db.close() }
     }
 
+    /** v7 surveys get a random sync id and updatedAt = createdAt; tombstones work. */
+    @Test
+    fun v7SurveysGetSyncIdsAndTombstonesWork() {
+        val ctx = ApplicationProvider.getApplicationContext<Context>()
+        createDb(ctx, 7).apply {
+            execSQL("INSERT INTO surveys (id,name,widthM,lengthM,hotspotX,hotspotY,hotspotSsid,hotspotBssid,createdAt,floor,backdropAlpha) VALUES (1,'A',4.0,3.0,1.0,1.0,'Net','aa',1111,0,0.5)")
+            execSQL("INSERT INTO surveys (id,name,widthM,lengthM,hotspotX,hotspotY,hotspotSsid,hotspotBssid,createdAt,floor,backdropAlpha) VALUES (2,'B',4.0,3.0,1.0,1.0,'Net','aa',2222,0,0.5)")
+            version = 7
+            close()
+        }
+        val db = openLatest(ctx)
+        try {
+            runBlocking {
+                val dao = db.surveyDao()
+                val rows = dao.syncRows()
+                assertEquals(2, rows.size)
+                assertEquals(32, rows[0].syncId.length)
+                assertEquals(2, rows.map { it.syncId }.toSet().size)
+                assertEquals(1111L, rows.first { it.id == 1L }.updatedAt)
+                dao.insertTombstone(com.example.wifisensemobile.database.SyncTombstoneEntity("x", 5))
+                assertEquals(5L, dao.tombstones().single().deletedAt)
+            }
+        } finally { db.close() }
+    }
+
     /** Builds a database of the exported schema [version] (createSql of every entity), ready to be opened by Room. */
     private fun createDb(ctx: Context, version: Int): SQLiteDatabase {
         val dbFile = ctx.getDatabasePath(DB)
@@ -153,7 +178,7 @@ class MigrationTest {
     }
 
     private fun openLatest(ctx: Context) = Room.databaseBuilder(ctx, WifiDatabase::class.java, DB)
-        .addMigrations(WifiDatabase.MIGRATION_2_3, WifiDatabase.MIGRATION_3_4, WifiDatabase.MIGRATION_4_5, WifiDatabase.MIGRATION_5_6, WifiDatabase.MIGRATION_6_7)
+        .addMigrations(WifiDatabase.MIGRATION_2_3, WifiDatabase.MIGRATION_3_4, WifiDatabase.MIGRATION_4_5, WifiDatabase.MIGRATION_5_6, WifiDatabase.MIGRATION_6_7, WifiDatabase.MIGRATION_7_8)
         .allowMainThreadQueries()
         .build()
 

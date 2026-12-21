@@ -6,6 +6,7 @@ import androidx.room.Dao
 import androidx.room.Database
 import androidx.room.Entity
 import androidx.room.Insert
+import androidx.room.OnConflictStrategy
 import androidx.room.PrimaryKey
 import androidx.room.Query
 import androidx.room.Room
@@ -42,8 +43,17 @@ data class SurveyEntity(
     /** Photo backdrop (v6): file name inside the app-private plans folder, metres per image pixel, and opacity. */
     val backdropFile: String? = null,
     val backdropMPerPx: Double? = null,
-    @ColumnInfo(defaultValue = "0.5") val backdropAlpha: Double = 0.5
+    @ColumnInfo(defaultValue = "0.5") val backdropAlpha: Double = 0.5,
+    /** v8, optional cloud: a random id that is the same on every phone, and the time of the last change (last write wins). */
+    @ColumnInfo(defaultValue = "''") val syncId: String = "",
+    @ColumnInfo(defaultValue = "0") val updatedAt: Long = 0
 )
+
+/** v8: a deleted survey's id, kept so the deletion can reach the cloud and the user's other phones. */
+@Entity(tableName = "sync_tombstones")
+data class SyncTombstoneEntity(@PrimaryKey val syncId: String, val deletedAt: Long)
+
+data class SyncRow(val id: Long, val syncId: String, val updatedAt: Long)
 
 @Entity(tableName = "survey_points")
 data class SurveyPointEntity(
@@ -124,6 +134,9 @@ interface DiagnosisDao {
     @Query("SELECT * FROM diagnoses ORDER BY createdAt DESC LIMIT 1")
     suspend fun latest(): DiagnosisEntity?
 
+    @Query("SELECT * FROM diagnoses")
+    suspend fun all(): List<DiagnosisEntity>
+
     @Query("DELETE FROM diagnoses WHERE id = :id")
     suspend fun delete(id: Long)
 }
@@ -144,6 +157,28 @@ interface SurveyDao {
     @Insert suspend fun insertSurvey(survey: SurveyEntity): Long
     @Insert suspend fun insertPoint(point: SurveyPointEntity): Long
     @Insert suspend fun insertReadings(readings: List<PointReadingEntity>)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun upsertSurvey(survey: SurveyEntity): Long
+
+    @Query("SELECT id, syncId, updatedAt FROM surveys")
+    suspend fun syncRows(): List<SyncRow>
+
+    @Query("SELECT * FROM surveys WHERE syncId = :syncId LIMIT 1")
+    suspend fun bySyncId(syncId: String): SurveyEntity?
+
+    @Query("UPDATE surveys SET updatedAt = :t WHERE id = :id")
+    suspend fun touch(id: Long, t: Long)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun insertTombstone(t: SyncTombstoneEntity)
+
+    @Query("SELECT * FROM sync_tombstones")
+    suspend fun tombstones(): List<SyncTombstoneEntity>
+
+    @Query("DELETE FROM sync_tombstones WHERE syncId = :syncId")
+    suspend fun deleteTombstone(syncId: String)
+
+    @Query("DELETE FROM sync_tombstones")
+    suspend fun clearTombstones()
 
     @Query("SELECT r.* FROM point_readings r JOIN survey_points p ON r.pointId = p.id WHERE p.surveyId = :id")
     suspend fun readings(id: Long): List<PointReadingEntity>
@@ -198,8 +233,8 @@ interface SurveyDao {
 data class PointCount(val surveyId: Long, val count: Int)
 
 @Database(
-    entities = [WifiScanEntity::class, SurveyEntity::class, SurveyPointEntity::class, SurveyWallEntity::class, PointReadingEntity::class, PlanShapeEntity::class, DiagnosisEntity::class],
-    version = 7,
+    entities = [WifiScanEntity::class, SurveyEntity::class, SurveyPointEntity::class, SurveyWallEntity::class, PointReadingEntity::class, PlanShapeEntity::class, DiagnosisEntity::class, SyncTombstoneEntity::class],
+    version = 8,
     exportSchema = true
 )
 abstract class WifiDatabase : RoomDatabase() {
@@ -268,6 +303,16 @@ abstract class WifiDatabase : RoomDatabase() {
             }
         }
 
+        /** Cloud sync: every survey gets a random id and a last-changed time (its creation time until edited); deletions leave tombstones. */
+        val MIGRATION_7_8 = object : Migration(7, 8) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE surveys ADD COLUMN syncId TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE surveys ADD COLUMN updatedAt INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("UPDATE surveys SET syncId = lower(hex(randomblob(16))), updatedAt = createdAt")
+                db.execSQL("CREATE TABLE IF NOT EXISTS `sync_tombstones` (`syncId` TEXT NOT NULL, `deletedAt` INTEGER NOT NULL, PRIMARY KEY(`syncId`))")
+            }
+        }
+
         @Volatile private var instance: WifiDatabase? = null
 
         fun getInstance(context: Context): WifiDatabase =
@@ -276,7 +321,7 @@ abstract class WifiDatabase : RoomDatabase() {
                     context.applicationContext,
                     WifiDatabase::class.java,
                     "wifisense_mobile.db"
-                ).addMigrations(MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7).build().also { instance = it }
+                ).addMigrations(MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8).build().also { instance = it }
             }
     }
 }

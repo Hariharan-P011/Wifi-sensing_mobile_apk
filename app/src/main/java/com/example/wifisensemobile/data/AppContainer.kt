@@ -44,5 +44,12 @@ class AppContainer(context: Context) {
     }
     /** Optional cloud: the Firebase backend when this build has google-services.json, else a stub that says "not set up". */
     val cloud: com.example.wifisensemobile.cloud.CloudBackend by lazy { com.example.wifisensemobile.cloud.FirebaseCloud.createOrNull(appContext) ?: com.example.wifisensemobile.cloud.NoCloud }
+    val cloudController by lazy {
+        com.example.wifisensemobile.cloud.CloudController(
+            cloud, com.example.wifisensemobile.cloud.KeystoreKeyVault(appContext), com.example.wifisensemobile.cloud.SharedCloudPrefs(appContext),
+            com.example.wifisensemobile.cloud.RoomLocalSurveys(surveyRepository, backdropFiles, diagnosisDao), scope,
+            schedule = { com.example.wifisensemobile.cloud.CloudSyncWorker.schedule(appContext, it) }
+        )
+    }
     val arAvailable by lazy { ArSupport.isSupported(appContext) }
 }

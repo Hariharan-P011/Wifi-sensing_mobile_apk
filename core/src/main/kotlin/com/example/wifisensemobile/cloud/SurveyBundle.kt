@@ -18,8 +18,7 @@ data class SurveyBundle(
     val walls: List<BundleWall> = emptyList(),
     val points: List<BundlePoint> = emptyList(),
     /** Optional (user setting): a JPEG of the plan photo, base64. */
-    val backdropJpegBase64: String? = null,
-    val diagnoses: List<BundleDiagnosis> = emptyList()
+    val backdropJpegBase64: String? = null
 ) {
     companion object {
         const val FORMAT = 1
@@ -46,3 +45,17 @@ data class SurveyBundle(
 )
 @Serializable data class BundleReading(val bssid: String, val ssid: String, val band: String, val rssi: Int, val frequencyMhz: Int = 0, val widthMhz: Int = 20)
 @Serializable data class BundleDiagnosis(val createdAt: Long, val label: String, val ssid: String, val summary: String, val findings: String)
+
+/** All saved Diagnose runs, as one optional object ("diagnoses"); merged by set union, never overwritten. */
+@Serializable
+data class DiagnosisArchive(val format: Int = 1, val items: List<BundleDiagnosis> = emptyList()) {
+    companion object {
+        private val json = Json { ignoreUnknownKeys = true }
+        fun encode(a: DiagnosisArchive): ByteArray = json.encodeToString(serializer(), a).toByteArray(Charsets.UTF_8)
+        fun decode(bytes: ByteArray): DiagnosisArchive {
+            val a = try { json.decodeFromString(serializer(), bytes.toString(Charsets.UTF_8)) } catch (e: Exception) { throw CloudCryptoException("not a diagnosis archive") }
+            if (a.format != 1) throw CloudCryptoException("unsupported archive format ${a.format}")
+            return a
+        }
+    }
+}

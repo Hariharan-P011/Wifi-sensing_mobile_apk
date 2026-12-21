@@ -4,6 +4,8 @@ import androidx.room.withTransaction
 import com.example.wifisensemobile.database.PointReadingEntity
 import com.example.wifisensemobile.database.PlanShapeEntity
 import com.example.wifisensemobile.database.SurveyEntity
+import com.example.wifisensemobile.database.SyncTombstoneEntity
+import com.example.wifisensemobile.cloud.*
 import com.example.wifisensemobile.plan.Obstacle
 import com.example.wifisensemobile.plan.Opening
 import com.example.wifisensemobile.plan.Plan
@@ -41,6 +43,8 @@ data class LoadedSurvey(
     val room: Room get() = plan.bounds() ?: Room(1.0, 1.0)
 }
 
+private fun newSyncId() = java.util.UUID.randomUUID().toString().replace("-", "")
+
 fun formatMetres(v: Double) = if (v % 1.0 == 0.0) v.toInt().toString() else "%.1f".format(v)
 
 /** Saved room surveys, over the Room DAO. */
@@ -63,10 +67,11 @@ class SurveyRepository(private val db: WifiDatabase) {
                 name = "Room ${formatMetres(room.widthM)} x ${formatMetres(room.lengthM)} m, " +
                     SimpleDateFormat("d MMM HH:mm", Locale.getDefault()).format(Date()),
                 widthM = room.widthM, lengthM = room.lengthM, hotspotX = hotspot.x, hotspotY = hotspot.y,
-                hotspotSsid = hotspotSsid, hotspotBssid = hotspotBssid, createdAt = System.currentTimeMillis()
+                hotspotSsid = hotspotSsid, hotspotBssid = hotspotBssid, createdAt = System.currentTimeMillis(),
+                syncId = newSyncId(), updatedAt = System.currentTimeMillis()
             )
         )
-        if (id != null) dao.setSize(surveyId, room.widthM, room.lengthM)
+        if (id != null) { dao.setSize(surveyId, room.widthM, room.lengthM); dao.touch(surveyId, System.currentTimeMillis()) }
         dao.setBackdrop(surveyId, backdrop?.file, backdrop?.mPerPx, backdrop?.alpha ?: 0.5)
         dao.deleteReadings(surveyId)
         dao.deletePoints(surveyId)
@@ -109,5 +114,62 @@ class SurveyRepository(private val db: WifiDatabase) {
         )
     }
 
-    suspend fun delete(id: Long) = db.withTransaction { dao.deleteReadings(id); dao.deletePoints(id); dao.deleteWalls(id); dao.deleteShapes(id); dao.deleteSurvey(id) }
+    suspend fun delete(id: Long) = db.withTransaction {
+        dao.survey(id)?.takeIf { it.syncId.isNotEmpty() }?.let { dao.insertTombstone(SyncTombstoneEntity(it.syncId, System.currentTimeMillis())) }   // lets the cloud tell the other phones
+        dao.deleteReadings(id); dao.deletePoints(id); dao.deleteWalls(id); dao.deleteShapes(id); dao.deleteSurvey(id)
+    }
+
+    // ---- cloud sync (see cloud/RoomLocalSurveys) ----
+
+    suspend fun syncEntries(): List<LocalEntry> = dao.syncRows().map { LocalEntry(it.syncId, it.updatedAt, false) } + dao.tombstones().map { LocalEntry(it.syncId, it.deletedAt, true) }
+
+    /** The survey as a bundle, without the photo (the caller adds it) and with its backdrop file name for that. */
+    suspend fun exportBundle(syncId: String): Pair<SurveyBundle, String?>? {
+        val sv = dao.bySyncId(syncId) ?: return null
+        val readings = dao.readings(sv.id).groupBy { it.pointId }
+        val bundle = SurveyBundle(
+            syncId = sv.syncId, updatedAt = sv.updatedAt, name = sv.name, widthM = sv.widthM, lengthM = sv.lengthM,
+            hotspotX = sv.hotspotX, hotspotY = sv.hotspotY, hotspotSsid = sv.hotspotSsid, hotspotBssid = sv.hotspotBssid,
+            createdAt = sv.createdAt, floor = sv.floor, backdropMPerPx = sv.backdropMPerPx, backdropAlpha = sv.backdropAlpha,
+            shapes = dao.shapes(sv.id).map { BundleShape(it.kind, it.material, it.points) },
+            walls = dao.walls(sv.id).map { BundleWall(it.x1, it.y1, it.x2, it.y2, it.material) },
+            points = dao.points(sv.id).map { p ->
+                BundlePoint(p.x, p.y, p.rssi, p.recordedAt, p.deviceId, p.sessionId, p.bssid, p.band, p.source, p.sampleCount, p.stdDev, p.z,
+                    readings[p.id].orEmpty().map { BundleReading(it.bssid, it.ssid, it.band, it.rssi, it.frequencyMhz, it.widthMhz) })
+            }
+        )
+        return bundle to sv.backdropFile
+    }
+
+    /**
+     * Inserts or replaces the survey with this syncId, keeping the bundle's updatedAt. [backdropFile] is the already-stored new photo;
+     * when null the survey keeps its existing photo. Returns the photo file that was replaced (the caller deletes it), if any.
+     * shortcut: a photo removed on one phone is not removed on the others; upgrade with an explicit "no photo" flag in the bundle.
+     */
+    suspend fun importBundle(b: SurveyBundle, backdropFile: String?): String? = db.withTransaction {
+        val old = dao.bySyncId(b.syncId)
+        val file = backdropFile ?: old?.backdropFile
+        val id = dao.upsertSurvey(SurveyEntity(
+            id = old?.id ?: 0, name = b.name, widthM = b.widthM, lengthM = b.lengthM, hotspotX = b.hotspotX, hotspotY = b.hotspotY,
+            hotspotSsid = b.hotspotSsid, hotspotBssid = b.hotspotBssid, createdAt = b.createdAt, floor = b.floor,
+            backdropFile = file, backdropMPerPx = b.backdropMPerPx, backdropAlpha = b.backdropAlpha, syncId = b.syncId, updatedAt = b.updatedAt
+        ))   // REPLACE keeps the old row id
+        dao.deleteReadings(id); dao.deletePoints(id); dao.deleteWalls(id); dao.deleteShapes(id)
+        dao.insertShapes(b.shapes.map { PlanShapeEntity(surveyId = id, kind = it.kind, material = it.material, points = it.points) })
+        dao.insertWalls(b.walls.map { SurveyWallEntity(surveyId = id, x1 = it.x1, y1 = it.y1, x2 = it.x2, y2 = it.y2, material = it.material) })
+        for (p in b.points) {
+            val pid = dao.insertPoint(SurveyPointEntity(surveyId = id, x = p.x, y = p.y, rssi = p.rssi, recordedAt = p.recordedAt, deviceId = p.deviceId, sessionId = p.sessionId,
+                bssid = p.bssid, band = p.band, source = p.source, sampleCount = p.sampleCount, stdDev = p.stdDev, z = p.z))
+            if (p.readings.isNotEmpty()) dao.insertReadings(p.readings.map { PointReadingEntity(pointId = pid, bssid = it.bssid, ssid = it.ssid, band = it.band, rssi = it.rssi, frequencyMhz = it.frequencyMhz, widthMhz = it.widthMhz) })
+        }
+        dao.deleteTombstone(b.syncId)
+        old?.backdropFile?.takeIf { backdropFile != null && it != backdropFile }
+    }
+
+    /** Removes a survey because another phone deleted it; no tombstone (the cloud already has one). */
+    suspend fun deleteFromCloud(syncId: String): String? = db.withTransaction {
+        val sv = dao.bySyncId(syncId) ?: return@withTransaction null
+        dao.deleteReadings(sv.id); dao.deletePoints(sv.id); dao.deleteWalls(sv.id); dao.deleteShapes(sv.id); dao.deleteSurvey(sv.id)
+        sv.backdropFile
+    }
 }

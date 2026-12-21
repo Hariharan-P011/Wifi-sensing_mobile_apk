@@ -29,8 +29,11 @@ class FirebaseCloud private constructor() : CloudBackend {
     private val _user = MutableStateFlow<CloudUser?>(null)
     override val user: StateFlow<CloudUser?> = _user
 
+    private fun current() = auth.currentUser?.let { u -> u.email?.let { CloudUser(u.uid, it) } }
+
     init {
-        auth.addAuthStateListener { a -> _user.value = a.currentUser?.let { u -> u.email?.let { CloudUser(u.uid, it) } } }
+        _user.value = current()      // available at once, so a background sync does not wait for the listener
+        auth.addAuthStateListener { _user.value = current() }
     }
 
     override suspend fun signIn(email: String, password: String) { auth.signInWithEmailAndPassword(email, password).await() }

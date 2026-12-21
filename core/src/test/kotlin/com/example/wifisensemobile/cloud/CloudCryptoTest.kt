@@ -15,7 +15,7 @@ class CloudCryptoTest {
         hotspotSsid = "HomeNet", hotspotBssid = "aa:bb:cc:dd:ee:ff", createdAt = 1,
         shapes = listOf(BundleShape("ROOM", "DRYWALL", "0,0;4,0;4,3;0,3")), walls = listOf(BundleWall(0.0, 0.0, 1.0, 1.0, "BRICK")),
         points = listOf(BundlePoint(1.0, 1.0, -50.0, 2, readings = listOf(BundleReading("11:22", "Other", "5 GHz", -70)))),
-        backdropJpegBase64 = "AAAA", diagnoses = listOf(BundleDiagnosis(3, "", "HomeNet", "ok", "[]"))
+        backdropJpegBase64 = "AAAA"
     )
 
     private fun fails(block: () -> Unit) = try { block(); fail("expected CloudCryptoException") } catch (_: CloudCryptoException) {}
