@@ -511,8 +511,14 @@ internal fun RecommendationsPanel(s: SurveyUiState) {
         val f = s.fit; val hs = s.hotspotPos; val me = hotspotApMap(s)
         if (f == null || hs == null) null else Recommendations.build(s.plan, hs, s.hotspotBssid, s.points, f, listOfNotNull(me) + s.apMaps)
     } ?: return
+    val top = s.advice.firstOrNull()
     Panel("Recommendations") {
-        report.placement?.let {
+        if (top != null) {
+            Text(top.title, fontWeight = FontWeight.SemiBold)
+            Text(top.why)
+            top.note?.let { Hint(it) }
+        }
+        report.placement?.takeIf { top == null }?.let {
             Text("Access point position", fontWeight = FontWeight.SemiBold)
             Text(it.message)
             if (it.moved) Hint("Simulated with the fitted model (P0, exponent and wall losses), not measured. Move it, then survey again to check.")

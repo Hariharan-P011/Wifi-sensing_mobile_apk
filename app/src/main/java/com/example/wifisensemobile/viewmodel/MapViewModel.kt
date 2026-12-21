@@ -10,6 +10,12 @@ import com.example.wifisensemobile.data.SurveyRepository
 import com.example.wifisensemobile.data.formatMetres
 import com.example.wifisensemobile.heatmap.ApMap
 import com.example.wifisensemobile.heatmap.ApMaps
+import com.example.wifisensemobile.recommend.Action
+import com.example.wifisensemobile.recommend.AdviceFacts
+import com.example.wifisensemobile.recommend.Advisor
+import com.example.wifisensemobile.recommend.Recommendations
+import com.example.wifisensemobile.recommend.RuleAdvisor
+import com.example.wifisensemobile.ui.hotspotApMap
 import com.example.wifisensemobile.heatmap.HeatGrid
 import com.example.wifisensemobile.heatmap.HeatmapModel
 import com.example.wifisensemobile.heatmap.Point2
@@ -126,6 +132,8 @@ data class SurveyUiState(
     val fit: WallFit? = null,
     /** Kriging standard deviation (dB) per cell, same grid as [grid]. */
     val uncertainty: HeatGrid? = null,
+    /** Ranked advice (best first) from the [Advisor]; computed off the main thread once the model exists, empty before. */
+    val advice: List<Action> = emptyList(),
     /** "Stand here next": the standing cell where the map is least certain (farthest-from-readings until 3 readings exist). */
     val nextSpot: Point2? = null,
     /** The hotspot's primary channel centre and width (0 = unknown); the interference layer needs it. */
@@ -178,6 +186,7 @@ class MapViewModel(
     private val mesh: MeshController? = null,
     /** Where the heatmap model (leave-one-out fits, kriging) is computed; tests pass an immediate one. */
     private val modelDispatcher: kotlinx.coroutines.CoroutineDispatcher = Dispatchers.Default,
+    private val advisor: Advisor = RuleAdvisor(),
     private val clock: () -> Long = SystemClock::elapsedRealtime
 ) : ViewModel() {
     val scan: StateFlow<ScanUiState> = scans.state
@@ -215,6 +224,17 @@ class MapViewModel(
                 inp ?: return@collectLatest
                 val m = WallModel.build(inp.room, inp.hotspot, inp.points, inp.plan.modelWalls(), volumes = inp.plan.volumes())
                 _survey.update { cur -> if (cur.modelInput() == inp) cur.copy(grid = m.grid, fit = m.fit, uncertainty = m.uncertainty) else cur }
+            }
+        }
+        // Advice (settings, move, extender...) from the fitted model, off the main thread like the fit; latest inputs only.
+        viewModelScope.launch(modelDispatcher) {
+            _survey.map { listOf(it.fit, it.plan, it.hotspotPos, it.points, it.apMaps, it.hotspotBssid) }.distinctUntilChanged().collectLatest {
+                val cur = _survey.value
+                val f = cur.fit; val hs = cur.hotspotPos
+                val advice = if (f == null || hs == null) emptyList() else advisor.advise(AdviceFacts(
+                    cur.plan, hs, f, Recommendations.channels(cur.points, cur.hotspotBssid),
+                    Recommendations.bandAdvice(cur.plan, listOfNotNull(hotspotApMap(cur)) + cur.apMaps, f)))
+                _survey.update { if (it.advice == advice) it else it.copy(advice = advice) }
             }
         }
         mesh?.let { m ->

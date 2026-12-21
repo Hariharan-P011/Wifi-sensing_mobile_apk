@@ -46,6 +46,11 @@ class ExportTest {
         assertTrue(open.contains("HomeNet") && open.contains(P5Fixture.HOTSPOT_BSSID))
     }
 
+    @Test fun mapViewModelComputesRankedAdvice() {
+        val advice = P5Fixture.viewModel().survey.value.advice
+        assertTrue(advice.toString(), advice.isNotEmpty() && advice.first().title.isNotBlank())
+    }
+
     @Test fun surveyWithChannelDataOffersEveryLayer() {
         val ids = availableLayers(P5Fixture.viewModel().survey.value).map { it.first }
         assertEquals(listOf(LAYER_HOTSPOT, LAYER_UNCERTAINTY, LAYER_INTERFERENCE, LAYER_SPEED), ids)
