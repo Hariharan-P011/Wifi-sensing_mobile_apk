@@ -1,5 +1,6 @@
 package com.example.wifisensemobile.mesh
 
+import android.Manifest
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -7,6 +8,7 @@ import android.app.PendingIntent
 import android.app.Service
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.IBinder
@@ -33,10 +35,16 @@ class MeshService : Service() {
             .setContentText("Tap to open. Stop ends the session for everyone.")
             .setContentIntent(open).setOngoing(true)
             .addAction(Notification.Action.Builder(null, "Stop", stop).build()).build()
+        // Location type only when location is granted (API 31+ refuses it otherwise); a refusal retries without it. startForeground must always succeed, or the system kills the app.
+        val location = listOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION).any { checkSelfPermission(it) == PackageManager.PERMISSION_GRANTED }
+        val device = ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE
         try {
-            if (Build.VERSION.SDK_INT >= 29) startForeground(ID, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE or ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION)
+            if (Build.VERSION.SDK_INT >= 29) startForeground(ID, n, if (location) device or ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION else device)
             else startForeground(ID, n)
-        } catch (e: SecurityException) { stopSelf() }       // a missing permission must not crash the app: the session still runs while it is open
+        } catch (e: SecurityException) {
+            try { if (Build.VERSION.SDK_INT >= 29) startForeground(ID, n, device) else throw e }
+            catch (e2: SecurityException) { stopSelf() }   // nothing allowed: the session still runs while the app is open
+        }
         return START_NOT_STICKY
     }
 
