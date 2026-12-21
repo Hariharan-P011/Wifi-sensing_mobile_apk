@@ -245,7 +245,7 @@ fun JoinContent(state: HelperState?, onScan: () -> Unit, onJoin: (String, String
                     var code by remember { mutableStateOf("") }
                     var words by remember { mutableStateOf("") }
                     OutlinedTextField(code, { code = it.uppercase().take(4) }, label = { Text("Code (4 letters)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                    OutlinedTextField(words, { words = it }, label = { Text("The 11 words") }, minLines = 2, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(words, { words = it }, label = { Text("The 6 words") }, minLines = 2, modifier = Modifier.fillMaxWidth())
                     error?.let { Text(it, color = Danger, style = MaterialTheme.typography.bodySmall) }
                     OutlinedButton(onClick = { onJoin(code, words) }, enabled = code.length == 4 && words.isNotBlank(), modifier = Modifier.fillMaxWidth()) { Text("Join with code") }
                     Hint("Stay connected to the same Wi-Fi network as the host's phone.")

@@ -46,7 +46,7 @@ class MeshControllerTest {
         assertEquals(HelperStatus.ENDED, c.helper.value!!.status); assertFalse(c.active)
     }
 
-    private fun JoinCode(code: String) = JoinPayload(code, ByteArray(16))
+    private fun JoinCode(code: String) = JoinPayload(code, ByteArray(9))
 
     @Test fun permissionsDependOnTheAndroidVersion() {
         assertTrue(MeshPermissions.needed(30).contains("android.permission.ACCESS_FINE_LOCATION"))

@@ -40,7 +40,7 @@ class MeshScreenshotTest {
 
     private val plan = Plan.rectangle(8.0, 6.0)
     private val hotspot = Point2(1.0, 1.0)
-    private val payload = JoinPayload("K7QM", ByteArray(16) { (it * 17 + 3).toByte() })          // fixed, so the QR and words never change
+    private val payload = JoinPayload("K7QM", ByteArray(9) { (it * 17 + 3).toByte() })          // fixed, so the QR and words never change
     private val net = SimNetwork(seed = 4)
     private val host = HostSession(SimTransport(net, "host"), payload, plan, hotspot, "aa:bb:cc:dd:ee:ff", "Home WiFi", "00000000-0000-4000-8000-000000000001", { net.now }).also { it.start() }
     private val helpers = ArrayList<HelperSession>()

@@ -104,11 +104,22 @@ class ProtocolTest {
         val q = JoinPayload.fromQr(p.toQr())!!
         assertEquals(p.code, q.code); assertArrayEquals(p.secret, q.secret)
         val w = JoinPayload.fromTyped(p.code.lowercase(), p.words().uppercase().replace(" ", "  "))!!
-        assertArrayEquals(p.secret, w.secret)
-        assertEquals(11, p.words().split(" ").size)
-        assertNull(JoinPayload.fromQr("wsm1:ABCD:short")); assertNull(JoinPayload.fromQr("other:ABCD:AAAAAAAAAAAAAAAAAAAAAA"))
+        assertArrayEquals(p.secret, w.secret)                      // QR and typed words end with the same 128-bit key
+        assertEquals(16, p.secret.size); assertEquals(6, p.words().split(" ").size)
+        assertFalse(p.secret.copyOf(9).contentEquals(p.seed))      // the key is stretched, not the seed itself
+        assertNotEquals(JoinPayload(p.code, p.seed).secret.toList(), JoinPayload("ZZZZ", p.seed).secret.toList())   // salt = code
+        assertNull(JoinPayload.fromQr("wsm2:ABCD:short")); assertNull(JoinPayload.fromQr("wsm1:ABCD:AAAAAAAAAAAA"))
         assertNull(JoinPayload.fromTyped("ABCD", "baba baba")); assertNull(JoinPayload.fromTyped("AB", p.words()))
         assertNotEquals(JoinPayload.create().toQr(), JoinPayload.create().toQr())
+    }
+
+    @Test fun pbkdf2MatchesKnownVectorsAndJoinTakesUnderASecond() {
+        fun hex(b: ByteArray) = b.joinToString("") { "%02x".format(it) }
+        assertEquals("120fb6cffcf8b32c43e7225256c4f837", hex(Pbkdf2.hmacSha256("password".toByteArray(), "salt".toByteArray(), 1, 16)))
+        assertEquals("ae4d0c95af6b46d32d0adff928f06dd0", hex(Pbkdf2.hmacSha256("password".toByteArray(), "salt".toByteArray(), 2, 16)))
+        val p = JoinPayload.create(); val t0 = System.nanoTime(); p.secret
+        println("PBKDF2 join key: ${(System.nanoTime() - t0) / 1_000_000} ms on this JVM")
+        assertTrue((System.nanoTime() - t0) < 1_000_000_000L)
     }
 
     @Test fun planWithHugeCoordinatesIsRefused() {

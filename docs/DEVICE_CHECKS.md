@@ -35,7 +35,7 @@ Emulators cannot scan real Wi-Fi, so these can only be confirmed on hardware. Ti
 | 29 | P3 flow on a real phone: draw 2 rooms, a door and a cabinet, survey with Steps or AR, see Results; "Stand here next" and the one-sided wall prompt make sense on a real walk | pending |
 | 30 | P3 saved plans: New survey on this plan copies the rooms, door and photo; deleting the old survey keeps the new one's photo | pending |
 | 31 | P3 theme: no white flash starting the app in dark mode; adaptive icon looks right in the launcher (round, squircle, themed) | pending |
-| 32 | P4 pairing: two phones (host + helper): scan the QR, both show the same 4 digits, host Approve, helper joins; a wrong code or wrong secret never joins; typing the code + 11 words works without a camera | pending |
+| 32 | P4 pairing: two phones (host + helper): scan the QR, both show the same 4 digits, host Approve, helper joins; a wrong code or wrong secret never joins; typing the code + 6 words works without a camera | pending |
 | 33 | P4 BLE only: during a session both phones stay on the measured AP (check SSID/BSSID in Diagnose before and after joining); no Wi-Fi Direct or hotspot switch happens (confirms NON_DISRUPTIVE + low power works with P2P_STAR) | pending |
 | 34 | P4 calibration: put two different phone models side by side for 30 s; offsets look plausible (a few dB, same sign when swapped) and the merged map has no step between the phones' areas | pending |
 | 35 | P4 session stability: 30 min with 2-3 helpers (one anchor, roamers), screen off on a helper part of the time; no disconnects that are not recovered, sample counts match on host and helper | pending |

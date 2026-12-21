@@ -3,28 +3,38 @@ package com.example.wifisensemobile.mesh
 import java.math.BigInteger
 import java.security.SecureRandom
 import java.util.Base64
+import javax.crypto.Mac
+import javax.crypto.spec.SecretKeySpec
 
 /**
- * What a helper needs to join: a short public [code] (found in the host's Nearby endpoint name) and the 128-bit [secret]
- * (never sent over the air; it signs every message). Carried by the QR code, or typed as code + [words].
+ * What a helper needs to join: a short public [code] (found in the host's Nearby endpoint name) and a 72-bit [seed]
+ * (never sent over the air). The 128-bit HMAC [secret] is stretched from the seed (PBKDF2, salt = the code), so the QR
+ * and the typed 6 words (the same 72 bits) end with the same key. Typing 72 bits is fine for a short-lived local session.
  */
-class JoinPayload(val code: String, val secret: ByteArray) {
-    fun toQr(): String = "wsm1:$code:" + Base64.getUrlEncoder().withoutPadding().encodeToString(secret)
+class JoinPayload(val code: String, val seed: ByteArray) {
+    init { require(seed.size == SEED_BYTES) }
 
-    /** The secret as 11 pronounceable four-letter words (132 bits for 128 bits of secret: the rest is zero padding). */
-    fun words(): String = SecretWords.encode(secret)
+    /** Stretched on first use (about a tenth of a second); the QR and the words show only the seed. */
+    val secret: ByteArray by lazy { Pbkdf2.hmacSha256(seed, "wsm2:$code".toByteArray(), ITERATIONS, 16) }
+
+    fun toQr(): String = "wsm2:$code:" + Base64.getUrlEncoder().withoutPadding().encodeToString(seed)
+
+    /** The seed as 6 pronounceable four-letter words (12 bits each, exactly 72 bits). */
+    fun words(): String = SecretWords.encode(seed)
 
     companion object {
         const val CODE_CHARS = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
+        const val SEED_BYTES = 9
+        const val ITERATIONS = 100_000
 
         fun create(rnd: SecureRandom = SecureRandom()) =
-            JoinPayload(String(CharArray(4) { CODE_CHARS[rnd.nextInt(CODE_CHARS.length)] }), Validate.newSecret())
+            JoinPayload(String(CharArray(4) { CODE_CHARS[rnd.nextInt(CODE_CHARS.length)] }), ByteArray(SEED_BYTES).also { rnd.nextBytes(it) })
 
         fun fromQr(text: String): JoinPayload? {
             val p = text.trim().split(":")
-            if (p.size != 3 || p[0] != "wsm1" || !validCode(p[1])) return null
+            if (p.size != 3 || p[0] != "wsm2" || !validCode(p[1])) return null
             val s = try { Base64.getUrlDecoder().decode(p[2]) } catch (e: IllegalArgumentException) { return null }
-            return if (s.size == 16) JoinPayload(p[1], s) else null
+            return if (s.size == SEED_BYTES) JoinPayload(p[1], s) else null
         }
 
         /** Typed fallback: the code plus the words (any case, separated by spaces or dashes). */
@@ -38,17 +48,29 @@ class JoinPayload(val code: String, val secret: ByteArray) {
     }
 }
 
-/** 12 bits per word: two syllables of 6 bits (16 consonants x 4 vowels). 6 such words would only carry 72 bits, so the secret takes 11. */
+/** PBKDF2-HMAC-SHA256 on raw bytes (the JDK's PBEKeySpec only takes text). Output of at most one block (32 bytes). */
+internal object Pbkdf2 {
+    fun hmacSha256(password: ByteArray, salt: ByteArray, iterations: Int, length: Int): ByteArray {
+        require(length <= 32)
+        val mac = Mac.getInstance("HmacSHA256").apply { init(SecretKeySpec(password, "HmacSHA256")) }
+        var u = mac.doFinal(salt + byteArrayOf(0, 0, 0, 1))
+        val t = u.copyOf()
+        repeat(iterations - 1) { u = mac.doFinal(u); for (i in t.indices) t[i] = (t[i].toInt() xor u[i].toInt()).toByte() }
+        return t.copyOf(length)
+    }
+}
+
+/** 12 bits per word: two syllables of 6 bits (16 consonants x 4 vowels). 6 words carry exactly the 72-bit seed. */
 object SecretWords {
     private const val CONSONANTS = "bdfghjklmnprstvz"
     private const val VOWELS = "aeio"
-    private const val WORDS = 11
+    private const val WORDS = 6
 
     private fun syl(i: Int) = "${CONSONANTS[i / 4]}${VOWELS[i % 4]}"
 
-    fun encode(secret: ByteArray): String {
-        require(secret.size == 16)
-        val n = BigInteger(1, secret).shiftLeft(WORDS * 12 - 128)
+    fun encode(seed: ByteArray): String {
+        require(seed.size == JoinPayload.SEED_BYTES)
+        val n = BigInteger(1, seed)
         return (WORDS - 1 downTo 0).joinToString(" ") { w ->
             val v = n.shiftRight(w * 12).toInt() and 0xFFF
             syl(v shr 6) + syl(v and 63)
@@ -65,9 +87,8 @@ object SecretWords {
             val b = idx(w[2], w[3]) ?: return null
             n = n.shiftLeft(12).or(BigInteger.valueOf((a * 64 + b).toLong()))
         }
-        if (n.and(BigInteger.valueOf(15)) != BigInteger.ZERO) return null       // the 4 padding bits must be zero
-        val bytes = n.shiftRight(WORDS * 12 - 128).toByteArray()
-        return ByteArray(16) { i -> bytes.getOrElse(bytes.size - 16 + i) { 0 } }
+        val bytes = n.toByteArray()
+        return ByteArray(JoinPayload.SEED_BYTES) { i -> bytes.getOrElse(bytes.size - JoinPayload.SEED_BYTES + i) { 0 } }
     }
 
     private fun idx(c: Char, v: Char): Int? {

@@ -43,7 +43,7 @@ class MeshSessionTest {
 
     @Test fun helperWithoutTheSecretNeverGetsIn() {
         val w = SimWorld()
-        val bad = w.Phone("evil", 0.0, 0, join = JoinPayload(w.payload.code, ByteArray(16) { 1 }))
+        val bad = w.Phone("evil", 0.0, 0, join = JoinPayload(w.payload.code, ByteArray(9) { 1 }))
         w.net.runFor(5_000)
         assertTrue(w.host.state().peers.none { it.status == PeerStatus.ACTIVE })
         assertTrue((w.host.droppedByReason[DropReason.BAD_MAC] ?: 0) >= 1)
@@ -51,7 +51,7 @@ class MeshSessionTest {
     }
 
     @Test fun unknownCodeSaysSo() {
-        val w = SimWorld(); val p = w.Phone("p1", 0.0, 0, join = JoinPayload("ZZZZ", w.payload.secret))
+        val w = SimWorld(); val p = w.Phone("p1", 0.0, 0, join = JoinPayload("ZZZZ", w.payload.seed))
         w.net.runFor(2_000)
         assertEquals(HelperStatus.SEARCHING, p.session.state.status)
         assertTrue(p.session.state.message.contains("No session"))

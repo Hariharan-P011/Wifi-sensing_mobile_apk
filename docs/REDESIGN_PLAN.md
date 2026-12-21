@@ -85,7 +85,7 @@ Goal: answer *"why is my Wi-Fi bad here, and what do I change?"* Android only.
 
 **Status: done** (two-phone checks pending, see `DEVICE_CHECKS.md` 32-38). Defaults chosen:
 - Protocol (`:core` `mesh/`): wire = version byte, type byte, HMAC-SHA256 (32 bytes) over both and the body, JSON body (kotlinx.serialization). Order of checks: size, version, per-peer rate (20 msgs/s), type, MAC, parse, ranges, per-device sequence. Anything refused is dropped and counted by reason. Caps 64 KB, MapPreview 256 KB. A re-sent sample takes a new sequence number (the host de-duplicates by sample id) so one dropped as out of order is not refused again.
-- Secret: 128 random bits, key used directly for HMAC. QR text `wsm1:<4-char code>:<base64url secret>`. Typed fallback is 11 pronounceable four-letter words (12 bits each; 6 words would only be 72 bits), plus the code. Words are never sent over the air; secrets live only in the running session objects.
+- Secret: a 72-bit random seed; the 128-bit HMAC key is PBKDF2-HMAC-SHA256(seed, salt = "wsm2:" + code, 100 000 iterations) (see "User decisions 2026-12-21"). QR text `wsm2:<4-char code>:<base64url seed>`. Typed fallback is 6 pronounceable four-letter words (12 bits each = the 72-bit seed), plus the code. Seed and words are never sent over the air; secrets live only in the running session objects.
 - Transport: Nearby Connections `Strategy.P2P_STAR`; `ConnectionType.NON_DISRUPTIVE` (successor of `setDisruptiveUpgrade(false)`) and `setLowPower(true)` (BLE only) on advertising, discovery and the connection request. Host advertises `WSM-<code>`; the helper requests the connection itself. Both phones show Nearby's authentication digits; the host taps Approve before `acceptConnection`, the helper confirms the match before accepting. Byte payloads are split into chunks under the 32 KB Nearby limit.
 - Permissions: BLUETOOTH_SCAN (flagged `neverForLocation`: the app asks for location itself), BLUETOOTH_ADVERTISE, BLUETOOTH_CONNECT (31+), NEARBY_WIFI_DEVICES and POST_NOTIFICATIONS (33+; notifications optional), location and legacy Bluetooth up to 30. Asked on first Host/Join with the reason. Foreground service `connectedDevice|location` with a Stop action.
 - Shared frame: every phone works in plan coordinates (the host's plan travels in JoinAccepted; roamers align with the P2 AR/Steps/Taps methods), so no AR marker. Helper phones reuse the Measure step; nothing a helper measures is saved on the helper.
@@ -128,6 +128,10 @@ Goal: answer *"why is my Wi-Fi bad here, and what do I change?"* Android only.
 - Background sync: WorkManager, about every 24 h, unmetered + charging, opt-in.
 - Share link: `wifisense://s/<objectId>#k=<key>` (custom scheme, since there is no domain for verified app links; chat apps may not make it tappable); per-link random key; opens a read-only plan view, nothing saved; the shared object stays until the cloud data is deleted.
 - UI: Settings cloud section (inline panels, no dialogs, so screenshots capture them); Results -> Share link only when signed in and unlocked.
+
+## User decisions 2026-12-21
+1. Plan editor material chips: already a wrapping `FlowRow` since P5 (an older build cut them off at the right edge); no change needed.
+2. Mesh typed join code: 6 words (72-bit seed) instead of 11. The 128-bit HMAC key is PBKDF2-HMAC-SHA256(seed, salt = "wsm2:" + session code, 100 000 iterations); the QR (`wsm2:<code>:<base64url seed>`) carries the same seed, so QR and typed joins end with the same key. 72 bits plus stretching is enough for a short-lived local session that also needs host approval and the 4-digit match. Key derivation took about 150 ms on a desktop JVM (cold).
 
 ## Security summary
 | Threat | Fix |
