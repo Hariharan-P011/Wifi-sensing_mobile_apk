@@ -19,7 +19,7 @@ data class Coverage(val pctAbove67: Int, val meanRssi: Double)
 /** [best] equals the current position when nothing on the grid does better. */
 data class PlacementAdvice(val current: Coverage, val best: Point2, val bestCoverage: Coverage, val moved: Boolean) {
     val gainPct: Int get() = bestCoverage.pctAbove67 - current.pctAbove67
-    val message: String get() = if (!moved) "Your access point is already about as well placed as this model can tell (${current.pctAbove67}% of the area at -67 dBm or better)."
+    val message: String get() = if (!moved) "No change needed: moving the access point would not help noticeably (${current.pctAbove67}% of the area at -67 dBm or better)."
     else "Move the access point to about (${"%.1f".format(best.x)}, ${"%.1f".format(best.y)}) m: predicted ${bestCoverage.pctAbove67}% of the area at -67 dBm or better, up from ${current.pctAbove67}%."
 }
 
@@ -32,6 +32,8 @@ object Recommendations {
     private const val CANDIDATE_STEP = 2          // every second 0.5 m standing cell = a 1 m candidate grid
     private const val GOOD_DBM = -67.0
     private const val BAND_GAP_PCT = 15
+    /** A move is only worth recommending when it lifts the good-area share by at least this many points. */
+    const val MIN_GAIN_PCT = 5
     private const val BAND_DBM = -70.0
 
     private fun cellsOf(plan: Plan): List<Point2> {
@@ -64,7 +66,7 @@ object Recommendations {
             val cov = coverage(fit, c, cells)
             if (cov.pctAbove67 > bestCov.pctAbove67 || (cov.pctAbove67 == bestCov.pctAbove67 && cov.meanRssi > bestCov.meanRssi + 0.05)) { best = c; bestCov = cov }
         }
-        val moved = best != hotspot && (bestCov.pctAbove67 > current.pctAbove67 || bestCov.meanRssi > current.meanRssi + 1.0)
+        val moved = best != hotspot && bestCov.pctAbove67 - current.pctAbove67 >= MIN_GAIN_PCT
         return if (moved) PlacementAdvice(current, best, bestCov, true) else PlacementAdvice(current, hotspot, current, false)
     }
 

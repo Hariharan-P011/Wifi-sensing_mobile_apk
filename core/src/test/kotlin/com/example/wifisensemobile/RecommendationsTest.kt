@@ -46,6 +46,12 @@ class RecommendationsTest {
         assertNull(Recommendations.placement(Plan(), Point2(1.0, 1.0), fit))
     }
 
+    @Test fun aSmallGainIsNotWorthAMove() {
+        // A nearly central spot: any better cell gains under 5 points of good area, so no move and no "gain" shown.
+        val a = Recommendations.placement(Plan.rectangle(6.0, 5.0), Point2(3.5, 2.5), WallFit(-38.0, 3.0, true, emptyList(), 1.0))!!
+        assertFalse(a.moved); assertEquals(Point2(3.5, 2.5), a.best); assertTrue(a.message.startsWith("No change needed"))
+    }
+
     private fun ap(bssid: String, freq: Int, rssi: Int, band: String = "2.4 GHz") = ApReading(bssid, "n$bssid", band, rssi, freq)
 
     @Test fun channelAdviceUsesOnlyApsSeenInTheSurvey() {
