@@ -119,6 +119,16 @@ Goal: answer *"why is my Wi-Fi bad here, and what do I change?"* Android only.
 - Off by default; sign-in; backup/sync/share; data encrypted on phone before upload; per-user security rules (`firestore.rules`); account deletion.
 - **Done when:** builds without `google-services.json`; encryption round-trip tested; rules file present.
 
+**Status: done** (live Firebase checks pending, see `DEVICE_CHECKS.md` 49-54; blocked on the user creating the Firebase project, steps in `CLOUD_SETUP.md`). Defaults chosen:
+- Crypto in `:core` (`cloud/`): AES-256-GCM per object, random 96-bit nonce, AAD = object id + version, format `[version][nonce][ciphertext+tag]`. Data key random 256-bit; wrapped by PBKDF2-HMAC-SHA256 (600 000 iterations, stored in the record, records below 310 000 refused) because Argon2id needs a new dependency; also kept on the phone under an Android Keystore AES key (`KeystoreKeyVault`), per account, cleared on sign-out.
+- Sign-in: email + password (Firebase Auth); it needs only "enable Email/Password", whereas Google sign-in needs an SHA-1 and web client id, and email link needs a Hosting domain. Account deletion re-checks the password.
+- Firestore holds only `users/{uid}/surveys/{syncId}` {updatedAt, deleted, size} and `users/{uid}/shares/{id}` {size}; ciphertext lives in Storage (`users/{uid}/surveys|misc`, `shared/{id}`). Rules in `firestore.rules` / `storage.rules`, 6 MiB per object.
+- Firebase is always compiled in; the google-services plugin applies only if `app/google-services.json` exists, and `FirebaseCloud.createOrNull` returns null without it (the UI then shows "Cloud not set up in this build"). BoM 34.19.0 (35.x ships Kotlin 2.4 metadata, which Kotlin 2.2 cannot read).
+- Sync: Room v8 adds `surveys.syncId` (random, assigned in the migration) and `updatedAt`, plus `sync_tombstones`. Last write wins per survey; a deletion beats an older edit, an edit after a deletion beats it. Backup = upload toggle, Sync = download toggle. Diagnose history is one merged object (set union). Photos are off by default and dropped if the object would exceed 6 MiB. A photo removed on one phone is not removed on the others (noted shortcut).
+- Background sync: WorkManager, about every 24 h, unmetered + charging, opt-in.
+- Share link: `wifisense://s/<objectId>#k=<key>` (custom scheme, since there is no domain for verified app links; chat apps may not make it tappable); per-link random key; opens a read-only plan view, nothing saved; the shared object stays until the cloud data is deleted.
+- UI: Settings cloud section (inline panels, no dialogs, so screenshots capture them); Results -> Share link only when signed in and unlocked.
+
 ## Security summary
 | Threat | Fix |
 |-|-|

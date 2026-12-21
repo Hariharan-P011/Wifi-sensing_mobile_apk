@@ -22,8 +22,13 @@ BSSIDs and floor plans can reveal where you live or work. We treat them as locat
 - they are never put in backups;
 - any export you create (a report, an image or a file) is your choice to share, and later versions will offer to hide BSSIDs in exports.
 
-## Optional cloud (future, off by default)
-A later version may offer opt-in sign-in, backup and sharing. If it is added: it will be off until you turn it on, your surveys will be **encrypted on your phone before upload**, and you will be able to delete your account and its data from the app.
+## Optional cloud (off by default)
+Cloud backup, sync between your own phones and share links exist only in builds that include a Firebase configuration; other builds say "Cloud not set up in this build" and never connect anywhere. Where it is built in, it stays **off until you sign in** in Settings.
+- **Encrypted on your phone first.** Surveys (plan, walls, points, readings, and only if you switch it on the plan photo and Diagnose history) are encrypted with AES-256-GCM before upload. The key is random and is protected by your recovery passphrase (PBKDF2-HMAC-SHA256, 600 000 rounds) and, on your phone, by the Android Keystore. The server cannot read your data, and neither can we. **If you lose the passphrase the data cannot be recovered.**
+- **What the server can see:** your account email, the time of each change, the size of each object, an opaque random id per survey, and when you share a link. It cannot see survey names, network names (SSIDs), hardware addresses (BSSIDs), plans or photos.
+- **Share links** upload one extra encrypted copy. The key to open it is in the link after the `#`, which is not sent to the server. Anyone who has the whole link can open that one survey read-only; deleting your cloud data deletes these copies.
+- **Deletion:** Settings -> "Delete cloud data and account" removes every stored object, the key record, shared copies and the account. Surveys on your phone are kept.
+- The app still has no analytics, no advertising and no crash reporting.
 
 ## Your control
 You can delete any survey in the app, and clear all data by clearing the app's storage in Android settings or uninstalling it.
