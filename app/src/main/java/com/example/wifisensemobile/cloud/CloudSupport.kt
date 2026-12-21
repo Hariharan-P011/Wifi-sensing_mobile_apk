@@ -33,6 +33,14 @@ class RoomLocalSurveys(private val repo: SurveyRepository, private val files: Ba
 
     override suspend fun diagnoses() = diagnoses.all().map { BundleDiagnosis(it.createdAt, it.label, it.ssid, it.summary, it.findings) }
 
+    override suspend fun deletedDiagnoses() = diagnoses.deletedTombstones().mapNotNull { it.removePrefix("diag:").toLongOrNull() }.toSet()
+
+    override suspend fun removeDiagnoses(createdAts: Set<Long>) {
+        if (createdAts.isEmpty()) return
+        createdAts.forEach { diagnoses.insertTombstone(com.example.wifisensemobile.database.SyncTombstoneEntity("diag:$it", System.currentTimeMillis())) }
+        diagnoses.deleteByCreatedAt(createdAts.toList())
+    }
+
     override suspend fun addDiagnoses(items: List<BundleDiagnosis>) {
         for (d in items) diagnoses.insert(DiagnosisEntity(createdAt = d.createdAt, label = d.label, ssid = d.ssid, summary = d.summary, findings = d.findings))
     }

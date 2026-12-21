@@ -81,5 +81,10 @@ class DiagnoseViewModel(
         }
     }
 
-    fun delete(id: Long) { viewModelScope.launch { dao.delete(id) } }
+    fun delete(id: Long) {
+        viewModelScope.launch {
+            dao.createdAtOf(id)?.let { dao.insertTombstone(com.example.wifisensemobile.database.SyncTombstoneEntity("diag:$it", System.currentTimeMillis())) }
+            dao.delete(id)
+        }
+    }
 }

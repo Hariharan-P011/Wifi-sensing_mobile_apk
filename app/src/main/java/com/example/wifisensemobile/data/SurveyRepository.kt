@@ -128,7 +128,7 @@ class SurveyRepository(private val db: WifiDatabase) {
 
     // ---- cloud sync (see cloud/RoomLocalSurveys) ----
 
-    suspend fun syncEntries(): List<LocalEntry> = dao.syncRows().map { LocalEntry(it.syncId, it.updatedAt, false) } + dao.tombstones().map { LocalEntry(it.syncId, it.deletedAt, true) }
+    suspend fun syncEntries(): List<LocalEntry> = dao.syncRows().map { LocalEntry(it.syncId, it.updatedAt, false) } + dao.tombstones().filterNot { it.syncId.startsWith("diag:") }.map { LocalEntry(it.syncId, it.deletedAt, true) }
 
     /** The survey as a bundle, without the photo (the caller adds it) and with its backdrop file name for that. */
     suspend fun exportBundle(syncId: String): Pair<SurveyBundle, String?>? {

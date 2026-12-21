@@ -143,6 +143,18 @@ interface DiagnosisDao {
 
     @Query("DELETE FROM diagnoses WHERE id = :id")
     suspend fun delete(id: Long)
+
+    @Query("SELECT createdAt FROM diagnoses WHERE id = :id")
+    suspend fun createdAtOf(id: Long): Long?
+
+    @Query("DELETE FROM diagnoses WHERE createdAt IN (:createdAts)")
+    suspend fun deleteByCreatedAt(createdAts: List<Long>)
+
+    /** A deleted run is remembered as a tombstone "diag:<createdAt>" (same table as surveys) so the deletion reaches the cloud. */
+    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun insertTombstone(t: SyncTombstoneEntity)
+
+    @Query("SELECT syncId FROM sync_tombstones WHERE syncId LIKE 'diag:%'")
+    suspend fun deletedTombstones(): List<String>
 }
 
 @Dao

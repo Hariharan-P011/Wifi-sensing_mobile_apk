@@ -12,6 +12,10 @@ interface LocalSurveys {
     suspend fun deleteLocal(syncId: String)
     suspend fun diagnoses(): List<BundleDiagnosis>
     suspend fun addDiagnoses(items: List<BundleDiagnosis>)
+    /** createdAt of every Diagnose run deleted on this phone (tombstones), so a sync does not bring them back. */
+    suspend fun deletedDiagnoses(): Set<Long> = emptySet()
+    /** Removes runs another phone deleted. */
+    suspend fun removeDiagnoses(createdAts: Set<Long>) {}
 }
 
 data class SyncOptions(val upload: Boolean = true, val download: Boolean = true, val photos: Boolean = false, val diagnoses: Boolean = false)
@@ -52,8 +56,10 @@ class SyncEngine(private val local: LocalSurveys, private val store: CloudStore,
                     SyncAction.DELETE_LOCAL -> if (o.download) { local.deleteLocal(id); delHere++ }
                     SyncAction.NONE -> {}
                 }
-            } catch (e: CloudCryptoException) {
-                problems += "$id: ${e.message}"
+            } catch (e: kotlin.coroutines.cancellation.CancellationException) {
+                throw e
+            } catch (e: Exception) {          // damaged object, no connection for this one, ...: report it and go on with the others
+                problems += "$id: ${e.message ?: e.javaClass.simpleName}"
             }
         }
         if (o.diagnoses) try { syncDiagnoses(o) } catch (e: CloudCryptoException) { problems += "diagnoses: ${e.message}" }
@@ -83,13 +89,21 @@ class SyncEngine(private val local: LocalSurveys, private val store: CloudStore,
     private fun BundleDiagnosis.key() = Triple(createdAt, ssid, summary)
 
     private suspend fun syncDiagnoses(o: SyncOptions) {
-        val remote = store.getMisc(DIAG)?.let { DiagnosisArchive.decode(CloudCrypto.open(dataKey, it, DIAG)).items }.orEmpty()
+        val archive = store.getMisc(DIAG)?.let { DiagnosisArchive.decode(CloudCrypto.open(dataKey, it, DIAG)) }
+        val remote = archive?.items.orEmpty()
+        val remoteDeleted = archive?.deleted.orEmpty().toSet()
         val mine = local.diagnoses()
+        val gone = remoteDeleted + local.deletedDiagnoses()          // deleted on either side: stays deleted (a run is identified by its createdAt)
         val remoteKeys = remote.map { it.key() }.toSet(); val myKeys = mine.map { it.key() }.toSet()
-        if (o.download) local.addDiagnoses(remote.filter { it.key() !in myKeys })
-        if (o.upload && mine.any { it.key() !in remoteKeys }) {
-            val merged = remote + mine.filter { it.key() !in remoteKeys }
-            store.putMisc(DIAG, CloudCrypto.seal(dataKey, DiagnosisArchive.encode(DiagnosisArchive(items = merged)), DIAG))
+        if (o.download) {
+            local.removeDiagnoses(mine.map { it.createdAt }.filter { it in remoteDeleted }.toSet())
+            local.addDiagnoses(remote.filter { it.key() !in myKeys && it.createdAt !in gone })
+        }
+        if (o.upload) {
+            val merged = (remote + mine.filter { it.key() !in remoteKeys }).filter { it.createdAt !in gone }
+            if (merged.size != remote.size || gone != remoteDeleted) {
+                store.putMisc(DIAG, CloudCrypto.seal(dataKey, DiagnosisArchive.encode(DiagnosisArchive(items = merged, deleted = gone.sorted())), DIAG))
+            }
         }
     }
 

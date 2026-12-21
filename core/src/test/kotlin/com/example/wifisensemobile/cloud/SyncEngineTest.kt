@@ -14,7 +14,8 @@ private class FakeStore : CloudStore {
     val misc = mutableMapOf<String, ByteArray>()
     val shared = mutableMapOf<String, ByteArray>()
     override suspend fun list() = entries.values.toList()
-    override suspend fun getSurvey(syncId: String) = blobs[syncId]
+    var failFor: String? = null
+    override suspend fun getSurvey(syncId: String): ByteArray? { if (syncId == failFor) throw java.io.IOException("network"); return blobs[syncId] }
     override suspend fun putSurvey(syncId: String, updatedAt: Long, sealed: ByteArray) { blobs[syncId] = sealed; entries[syncId] = RemoteEntry(syncId, updatedAt, false, sealed.size.toLong()) }
     override suspend fun putTombstone(syncId: String, deletedAt: Long) { blobs.remove(syncId); entries[syncId] = RemoteEntry(syncId, deletedAt, true, 0) }
     override suspend fun getMisc(name: String) = misc[name]
@@ -36,6 +37,10 @@ private class FakePhone : LocalSurveys {
     override suspend fun deleteLocal(syncId: String) { surveys.remove(syncId) }
     override suspend fun diagnoses() = diag.toList()
     override suspend fun addDiagnoses(items: List<BundleDiagnosis>) { diag += items }
+    val diagDeleted = mutableSetOf<Long>()
+    fun deleteDiag(createdAt: Long) { diag.removeAll { it.createdAt == createdAt }; diagDeleted += createdAt }
+    override suspend fun deletedDiagnoses() = diagDeleted.toSet()
+    override suspend fun removeDiagnoses(createdAts: Set<Long>) { diag.removeAll { it.createdAt in createdAts }; diagDeleted += createdAts }
 }
 
 private fun bundle(id: String, at: Long) = SurveyBundle(syncId = id, updatedAt = at, name = "n", widthM = 4.0, lengthM = 3.0, hotspotX = 1.0, hotspotY = 1.0,
@@ -134,6 +139,23 @@ class SyncEngineTest {
         val a = FakePhone().also { it.edit("s1", "x", 10); it.edit("s2", "y", 11) }; sync(a)
         val t = store.blobs.getValue("s1"); store.blobs["s1"] = store.blobs.getValue("s2"); store.blobs["s2"] = t
         val res = sync(FakePhone()); assertEquals(0, res.downloaded); assertEquals(2, res.problems.size)
+    }
+
+    @Test fun deletedDiagnosesStayDeletedOnEveryPhone() {
+        val d1 = BundleDiagnosis(1, "", "Net", "Weak", "[]"); val d2 = BundleDiagnosis(2, "", "Net", "Busy", "[]")
+        val a = FakePhone().also { it.diag += d1; it.diag += d2 }; val b = FakePhone()
+        val o = SyncOptions(diagnoses = true)
+        sync(a, o); sync(b, o); assertEquals(2, b.diag.size)
+        b.deleteDiag(1); sync(b, o)                       // the deletion reaches the cloud...
+        sync(a, o); assertEquals(listOf(d2), a.diag)      // ...and the other phone
+        sync(b, o); assertEquals(listOf(d2), b.diag)      // nobody brings it back
+    }
+
+    @Test fun oneBadObjectIsSkippedNotFatal() {
+        val a = FakePhone().also { it.edit("s1", "A", 10); it.edit("s2", "B", 10) }; val b = FakePhone()
+        sync(a); store.failFor = "s1"
+        val res = sync(b)
+        assertEquals(1, res.downloaded); assertEquals(1, res.problems.size); assertEquals("B", b.surveys.getValue("s2").name)
     }
 
     @Test fun diagnosesMergeAsAUnion() {

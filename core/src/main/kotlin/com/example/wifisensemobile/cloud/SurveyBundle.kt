@@ -72,7 +72,7 @@ data class SurveyBundle(
 
 /** All saved Diagnose runs, as one optional object ("diagnoses"); merged by set union, never overwritten. */
 @Serializable
-data class DiagnosisArchive(val format: Int = 1, val items: List<BundleDiagnosis> = emptyList()) {
+data class DiagnosisArchive(val format: Int = 1, val items: List<BundleDiagnosis> = emptyList(), val deleted: List<Long> = emptyList()) {
     companion object {
         private val json = Json { ignoreUnknownKeys = true }
         fun encode(a: DiagnosisArchive): ByteArray = json.encodeToString(serializer(), a).toByteArray(Charsets.UTF_8)
