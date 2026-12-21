@@ -583,7 +583,7 @@ class MapViewModel(
         val layer = if (layer in listOf(LAYER_HOTSPOT, LAYER_BEST, LAYER_UNCERTAINTY, LAYER_INTERFERENCE, LAYER_SPEED) || others.any { it.bssid == layer }) layer else LAYER_HOTSPOT
         val next = Guidance.nextSpotByUncertainty(plan, hs, points) ?: Guidance.nextSpot(plan, points.map { it.pos }, hs)
         if (pts.size < HeatmapModel.MIN_POINTS_FOR_MAP) return copy(grid = null, fit = null, uncertainty = null, nextSpot = next, apMaps = others, layer = layer, heightBand = band)
-        val m = WallModel.build(r, hs, pts, walls)
+        val m = WallModel.build(r, hs, pts, plan.modelWalls(), volumes = plan.volumes())
         return copy(grid = m.grid, fit = m.fit, uncertainty = m.uncertainty, nextSpot = next, apMaps = others, layer = layer, heightBand = band)
     }
 

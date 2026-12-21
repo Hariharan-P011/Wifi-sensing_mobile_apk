@@ -9,6 +9,12 @@ import kotlin.math.sqrt
 /** A wall with its fitted loss. [hasData] is false when no reading was taken on both sides, so [loss] is just the prior. */
 data class FittedWall(val wall: Wall, val loss: Double, val hasData: Boolean)
 
+/** An obstacle with its attenuation in dB per metre inside it. [hasData] is false when [dbPerM] is just the material prior. */
+data class FittedVolume(val volume: Volume, val dbPerM: Double, val hasData: Boolean) {
+    fun loss(from: Point2, to: Point2): Double =
+        volume.pass(from, to).let { if (it.chordM > 0.0 || it.edges > 0) Volume.SURFACE_DB * it.edges + dbPerM * it.chordM else 0.0 }
+}
+
 /**
  * RSSI(at) = p0 - 10 * exponent * log10(max(d, 0.5)) - sum of the losses of the walls the line hotspot -> at crosses.
  * [rmse] is the model's error at the measured points; [looRmse] is the leave-one-out error of the whole map
@@ -20,11 +26,13 @@ data class WallFit(
     val dataDriven: Boolean,
     val walls: List<FittedWall>,
     val rmse: Double,
-    val looRmse: Double? = null
+    val looRmse: Double? = null,
+    val volumes: List<FittedVolume> = emptyList()
 ) {
     fun predict(hotspot: Point2, at: Point2): Double =
         p0 - 10.0 * exponent * log10(max(hotspot.distanceTo(at), MIN_DIST)) -
-            walls.sumOf { if (it.wall.crossedBy(hotspot, at)) it.loss else 0.0 }
+            walls.sumOf { if (it.wall.crossedBy(hotspot, at)) it.loss else 0.0 } -
+            volumes.sumOf { it.loss(hotspot, at) }
 
     private companion object { const val MIN_DIST = 0.5 }
 }
@@ -33,8 +41,9 @@ data class WallFit(
 data class MapModel(val grid: HeatGrid, val fit: WallFit, val uncertainty: HeatGrid? = null)
 
 /**
- * Wall-aware version of [HeatmapModel]. With no walls it reproduces the old model exactly. With walls it fits
- * p0, the exponent and each wall's loss by regularised least squares (exponent pulled toward 3.0, each loss toward
+ * Wall-aware version of [HeatmapModel]. With no walls or obstacles it reproduces the old model exactly. With walls it fits
+ * p0, the exponent and each wall's loss (and each obstacle's dB per metre, only from [MIN_POINTS_FOR_DB_PER_M] readings on)
+ * by regularised least squares (exponent pulled toward 3.0, each loss toward
  * its material prior), clamps them (exponent 1.6-5, loss 0-25 dB) and refits with the clamped values fixed.
  * A wall that is not crossed by some readings and missed by others cannot be measured, so it keeps its prior.
  */
@@ -43,56 +52,73 @@ object WallModel {
     const val LOO_WEAK_DB = 6.0
     private const val EXPONENT_PRIOR_WEIGHT = 10.0
     private const val LOSS_PRIOR_WEIGHT = 0.5
+    private const val VOLUME_PRIOR_WEIGHT = 0.1            // dB/m, whose regressor (metres inside) is about 0.5, so weaker than a wall's
+    private const val MAX_DB_PER_M = 120.0
+    private const val MIN_CHORD_M = 0.02                   // shorter than this inside counts as "not through" the obstacle
+    const val MIN_POINTS_FOR_DB_PER_M = 10
 
-    fun fit(hotspot: Point2, points: List<SurveyPoint>, walls: List<Wall>): WallFit {
+    fun fit(hotspot: Point2, points: List<SurveyPoint>, walls: List<Wall>, volumes: List<Volume> = emptyList()): WallFit {
         require(points.isNotEmpty()) { "need at least one reading" }
-        if (walls.isEmpty()) {
+        if (walls.isEmpty() && volumes.isEmpty()) {
             val f = HeatmapModel.fit(hotspot, points)
             return finish(hotspot, points, WallFit(f.p0, f.exponent, f.dataDriven, emptyList(), 0.0))
         }
         val a = points.map { 10.0 * log10(max(hotspot.distanceTo(it.pos), 0.5)) }
-        val crossed = points.map { p -> walls.map { it.crossedBy(hotspot, p.pos) } }
-        val hasData = walls.indices.map { w -> crossed.any { it[w] } && crossed.any { !it[w] } }
-        val priors = walls.map { it.material.priorDb }
+        // One unknown per wall (loss in dB, regressor 1 when crossed) and per obstacle (dB/m, regressor = metres inside).
+        val nW = walls.size
+        val terms = nW + volumes.size
+        val reg = Array(terms) { DoubleArray(points.size) }
+        val surface = DoubleArray(points.size)                 // known edge losses of obstacles
+        for (i in points.indices) {
+            walls.forEachIndexed { w, wall -> if (wall.crossedBy(hotspot, points[i].pos)) reg[w][i] = 1.0 }
+            volumes.forEachIndexed { v, vol -> vol.pass(hotspot, points[i].pos).let { reg[nW + v][i] = it.chordM; surface[i] += Volume.SURFACE_DB * it.edges } }
+        }
+        fun inside(j: Int, i: Int) = reg[j][i] > (if (j < nW) 0.0 else MIN_CHORD_M)
+        // dB/m of an obstacle is refined only with enough readings; fewer keep the material prior.
+        val hasData = (0 until terms).map { j -> points.indices.any { inside(j, it) } && points.indices.any { !inside(j, it) } && (j < nW || points.size >= MIN_POINTS_FOR_DB_PER_M) }
+        val priors = walls.map { it.material.priorDb } + volumes.map { it.material.obstacleDbPerM }
+        val maxes = List(nW) { MAX_LOSS } + List(volumes.size) { MAX_DB_PER_M }
+        val weights = List(nW) { LOSS_PRIOR_WEIGHT } + List(volumes.size) { VOLUME_PRIOR_WEIGHT }
         val loss = priors.toMutableList()
-        val fixed = BooleanArray(walls.size) { !hasData[it] }
+        val fixed = BooleanArray(terms) { !hasData[it] }
         var nFixed: Double? = null
         var n = HeatmapModel.DEFAULT_EXPONENT
         var p0 = 0.0
-        for (iter in 0..walls.size + 1) {
-            val free = walls.indices.filter { !fixed[it] }
+        for (iter in 0..terms + 1) {
+            val free = (0 until terms).filter { !fixed[it] }
             val cols = 1 + (if (nFixed == null) 1 else 0) + free.size
             val ata = Array(cols) { DoubleArray(cols) }
             val atb = DoubleArray(cols)
             for (i in points.indices) {
-                var t = points[i].rssi
+                var t = points[i].rssi + surface[i]
                 nFixed?.let { t += it * a[i] }
-                for (w in walls.indices) if (fixed[w] && crossed[i][w]) t += loss[w]
+                for (j in 0 until terms) if (fixed[j]) t += loss[j] * reg[j][i]
                 val x = DoubleArray(cols)
                 var c = 0
                 x[c++] = 1.0
                 if (nFixed == null) x[c++] = -a[i]
-                for (w in free) x[c++] = if (crossed[i][w]) -1.0 else 0.0
+                for (j in free) x[c++] = -reg[j][i]
                 for (r in 0 until cols) { atb[r] += x[r] * t; for (q in 0 until cols) ata[r][q] += x[r] * x[q] }
             }
             var c = 1
             if (nFixed == null) { ata[c][c] += EXPONENT_PRIOR_WEIGHT; atb[c] += EXPONENT_PRIOR_WEIGHT * HeatmapModel.DEFAULT_EXPONENT; c++ }
-            for (w in free) { ata[c][c] += LOSS_PRIOR_WEIGHT; atb[c] += LOSS_PRIOR_WEIGHT * priors[w]; c++ }
+            for (j in free) { ata[c][c] += weights[j]; atb[c] += weights[j] * priors[j]; c++ }
             val theta = solve(ata, atb)
             p0 = theta[0]
             c = 1
             n = if (nFixed == null) theta[c++] else nFixed
-            for (w in free) loss[w] = theta[c++]
+            for (j in free) loss[j] = theta[c++]
             var changed = false
             if (nFixed == null && n !in HeatmapModel.MIN_EXPONENT..HeatmapModel.MAX_EXPONENT) {
                 n = n.coerceIn(HeatmapModel.MIN_EXPONENT, HeatmapModel.MAX_EXPONENT); nFixed = n; changed = true
             }
-            for (w in free) if (loss[w] !in 0.0..MAX_LOSS) { loss[w] = loss[w].coerceIn(0.0, MAX_LOSS); fixed[w] = true; changed = true }
+            for (j in free) if (loss[j] !in 0.0..maxes[j]) { loss[j] = loss[j].coerceIn(0.0, maxes[j]); fixed[j] = true; changed = true }
             if (!changed) break
         }
         val dataDriven = points.size >= 2 && a.average().let { m -> a.sumOf { (it - m) * (it - m) } / a.size > 0.25 }
         val fitted = walls.indices.map { FittedWall(walls[it], loss[it], hasData[it]) }
-        return finish(hotspot, points, WallFit(p0.coerceIn(-70.0, -20.0), n, dataDriven, fitted, 0.0))
+        val fittedVolumes = volumes.indices.map { FittedVolume(volumes[it], loss[nW + it], hasData[nW + it]) }
+        return finish(hotspot, points, WallFit(p0.coerceIn(-70.0, -20.0), n, dataDriven, fitted, 0.0, volumes = fittedVolumes))
     }
 
     private fun finish(hotspot: Point2, points: List<SurveyPoint>, f: WallFit): WallFit {
@@ -116,21 +142,21 @@ object WallModel {
      * Leave-one-out error of the map: refit without each reading and predict it (wall fit + kriged residuals).
      * Null with fewer than 3 readings. With many readings a spread-out subset of 40 is held out in turn, to keep this fast.
      */
-    fun leaveOneOutRmse(room: Room, hotspot: Point2, points: List<SurveyPoint>, walls: List<Wall>): Double? {
+    fun leaveOneOutRmse(room: Room, hotspot: Point2, points: List<SurveyPoint>, walls: List<Wall>, volumes: List<Volume> = emptyList()): Double? {
         if (points.size < 3) return null
         val step = maxOf(1, points.size / 40)
         val held = points.indices.filter { it % step == 0 }
         var sum = 0.0
         for (i in held) {
             val rest = points.filterIndexed { j, _ -> j != i }
-            val e = points[i].rssi - ResidualKriging(hotspot, fit(hotspot, rest, walls), rest).at(points[i].pos).value
+            val e = points[i].rssi - ResidualKriging(hotspot, fit(hotspot, rest, walls, volumes), rest).at(points[i].pos).value
             sum += e * e
         }
         return sqrt(sum / held.size)
     }
 
-    fun build(room: Room, hotspot: Point2, points: List<SurveyPoint>, walls: List<Wall>, maxCells: Int = 64): MapModel {
-        val fit = fit(hotspot, points, walls).copy(looRmse = leaveOneOutRmse(room, hotspot, points, walls))
+    fun build(room: Room, hotspot: Point2, points: List<SurveyPoint>, walls: List<Wall>, maxCells: Int = 64, volumes: List<Volume> = emptyList()): MapModel {
+        val fit = fit(hotspot, points, walls, volumes).copy(looRmse = leaveOneOutRmse(room, hotspot, points, walls, volumes))
         val krig = ResidualKriging(hotspot, fit, points)
         val cell = max(room.widthM, room.lengthM) / maxCells
         val cols = ceil(room.widthM / cell).toInt().coerceAtLeast(1)

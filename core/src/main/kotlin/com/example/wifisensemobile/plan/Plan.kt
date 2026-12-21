@@ -2,6 +2,7 @@ package com.example.wifisensemobile.plan
 
 import com.example.wifisensemobile.heatmap.Point2
 import com.example.wifisensemobile.heatmap.Room
+import com.example.wifisensemobile.heatmap.Volume
 import com.example.wifisensemobile.heatmap.Wall
 import com.example.wifisensemobile.heatmap.WallMaterial
 import kotlin.math.abs
@@ -13,7 +14,7 @@ import kotlin.math.roundToLong
 /** A room: a rectangle or polygon, vertices in metres (x right, y down, never negative). Its edges are walls of [material]. */
 data class PlanRoom(val vertices: List<Point2>, val material: WallMaterial = WallMaterial.DRYWALL)
 
-/** Furniture or a cabinet. Each edge counts as a wall of [material] when a signal line crosses it. */
+/** Furniture or a cabinet: the signal loses a little per edge crossed plus dB per metre inside, by [material] (see [Volume]). */
 data class Obstacle(val vertices: List<Point2>, val material: WallMaterial = WallMaterial.WOOD)
 
 /** A door or gap lying on a wall edge, from [a] to [b]. The wall has no loss along it. */
@@ -21,7 +22,7 @@ data class Opening(val a: Point2, val b: Point2)
 
 /**
  * A floor plan: rooms, free wall segments, obstacles and openings. [walls] (free walls) are what old surveys already
- * stored; [derivedWalls] is the full list the signal model uses.
+ * stored; [modelWalls] and [volumes] are what the signal model uses; [derivedWalls] also has the obstacle edges, for drawing.
  */
 data class Plan(
     val rooms: List<PlanRoom> = emptyList(),
@@ -32,7 +33,7 @@ data class Plan(
     val isEmpty: Boolean get() = rooms.isEmpty()
 
     /** Room edges, free walls and obstacle edges, with openings cut out and identical segments merged (one wall, not two). */
-    fun derivedWalls(): List<Wall> {
+    fun derivedWalls(includeObstacles: Boolean = true): List<Wall> {
         val out = ArrayList<Wall>()
         val seen = HashSet<String>()
         fun add(a: Point2, b: Point2, m: WallMaterial, cut: Boolean) {
@@ -41,9 +42,14 @@ data class Plan(
         }
         for (r in rooms) Geometry.edges(r.vertices).forEach { (a, b) -> add(a, b, r.material, true) }
         for (w in walls) add(w.a, w.b, w.material, true)
-        for (o in obstacles) Geometry.edges(o.vertices).forEach { (a, b) -> add(a, b, o.material, false) }
+        if (includeObstacles) for (o in obstacles) Geometry.edges(o.vertices).forEach { (a, b) -> add(a, b, o.material, false) }
         return out
     }
+
+    /** What the signal model sees: walls without obstacle edges (those are [volumes]: loss grows with the length inside). */
+    fun modelWalls(): List<Wall> = derivedWalls(includeObstacles = false)
+
+    fun volumes(): List<Volume> = obstacles.map { Volume(it.vertices, it.material) }
 
     /** The survey area: from the origin to the far corner of all rooms. Null with no rooms. */
     fun bounds(): Room? {

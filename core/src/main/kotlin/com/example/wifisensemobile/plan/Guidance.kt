@@ -48,7 +48,7 @@ object Guidance {
     fun nextSpotByUncertainty(plan: Plan, hotspot: Point2, points: List<SurveyPoint>, extra: List<Point2> = emptyList()): Point2? {
         if (points.size < 3) return null
         val cells = standingCells(plan).ifEmpty { return null }
-        val k = ResidualKriging(hotspot, WallModel.fit(hotspot, points, plan.derivedWalls()), points, extra)
+        val k = ResidualKriging(hotspot, WallModel.fit(hotspot, points, plan.modelWalls(), plan.volumes()), points, extra)
         return cells.maxByOrNull { k.at(it).sd }
     }
 
