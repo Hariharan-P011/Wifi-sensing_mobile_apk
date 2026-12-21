@@ -115,6 +115,7 @@ fun HeatmapScreen(
     val shareState = share?.state?.collectAsStateWithLifecycle()?.value ?: ShareUiState()
     val cloudNow = share?.cloudState?.collectAsStateWithLifecycle()?.value
     val cloudReady = cloudNow != null && cloudNow.configured && cloudNow.keyState == com.example.wifisensemobile.cloud.KeyState.READY
+    val showModelCard = showsAt(com.example.wifisensemobile.mode.UiMode.EXPERT)      // model card (RMSE, P0, leave-one-out) is Expert
     val listState = androidx.compose.foundation.lazy.rememberLazyListState()
     androidx.compose.runtime.LaunchedEffect(survey.stage) { listState.scrollToItem(0) }      // every step opens at its top
     LazyColumn(
@@ -129,7 +130,7 @@ fun HeatmapScreen(
             SurveyStage.PLAN -> planStep(vm, survey, saved, onOpenMesh)
             SurveyStage.HOTSPOT -> hotspotStep(vm, scan, survey, onScan)
             SurveyStage.MEASURE -> measureStep(vm, survey, onOpenMesh)
-            SurveyStage.RESULTS -> resultsStep(vm, survey, export, exportState, share, shareState, cloudReady)
+            SurveyStage.RESULTS -> resultsStep(vm, survey, export, exportState, share, shareState, cloudReady, showModelCard)
         }
     }
 }
@@ -355,7 +356,7 @@ private fun NextSpotHints(s: SurveyUiState, next: Point2?) {
     }
 }
 
-private fun LazyListScope.resultsStep(vm: MapViewModel, s: SurveyUiState, export: ExportViewModel?, exportState: ExportUiState?, share: ShareViewModel?, shareState: ShareUiState, cloudReady: Boolean) {
+private fun LazyListScope.resultsStep(vm: MapViewModel, s: SurveyUiState, export: ExportViewModel?, exportState: ExportUiState?, share: ShareViewModel?, shareState: ShareUiState, cloudReady: Boolean, showModelCard: Boolean) {
     val room = s.room ?: return
     item {
         Panel("Signal map") {
@@ -368,7 +369,7 @@ private fun LazyListScope.resultsStep(vm: MapViewModel, s: SurveyUiState, export
     }
     if (s.grid != null && s.hotspotPos != null) {
         item { CoveragePanel(room, s) }
-        s.fit?.let { f -> item { ModelPanel(f) } }
+        if (showModelCard) s.fit?.let { f -> item { ModelPanel(f) } }
         item { RecommendationsPanel(s) }
         if (export != null && exportState != null) item { ExportSection(export, s, exportState) }
         if (share != null && cloudReady && s.savedSurveyId != null) item { SharePanel(shareState) { share.share(s.savedSurveyId) } }
@@ -540,10 +541,10 @@ private fun wallLabels(s: SurveyUiState): List<String> = s.walls.mapIndexed { i,
 @Composable
 internal fun ModelPanel(f: WallFit) {
     Panel("Model") {
-        StatRow("Signal at 1 m (P0)", "${"%.0f".format(f.p0)} dBm")
-        StatRow("Path-loss exponent (n)", "${"%.1f".format(f.exponent)}" + if (f.dataDriven) "" else " (typical, readings at similar distances)")
-        StatRow("Error at your readings (RMSE)", "${"%.1f".format(f.rmse)} dB")
-        StatRow("Leave-one-out error", f.looRmse?.let { "${"%.1f".format(it)} dB" } ?: "needs 3+ readings")
+        StatRow("Signal at 1 m (P0)", "${"%.0f".format(f.p0)} dBm", term = "P0")
+        StatRow("Path-loss exponent (n)", "${"%.1f".format(f.exponent)}" + if (f.dataDriven) "" else " (typical, readings at similar distances)", term = "path-loss exponent")
+        StatRow("Error at your readings (RMSE)", "${"%.1f".format(f.rmse)} dB", term = "RMSE")
+        StatRow("Leave-one-out error", f.looRmse?.let { "${"%.1f".format(it)} dB" } ?: "needs 3+ readings", term = "leave-one-out")
         if ((f.looRmse ?: 0.0) > WallModel.LOO_WEAK_DB)
             Text("The model fits weakly here: add readings on both sides of walls.", color = Amber)
         if (f.walls.any { !it.hasData })
@@ -552,9 +553,10 @@ internal fun ModelPanel(f: WallFit) {
 }
 
 @Composable
-private fun StatRow(label: String, value: String) {
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-        Text(label, style = MaterialTheme.typography.bodySmall, color = Muted, modifier = Modifier.weight(1f))
+private fun StatRow(label: String, value: String, term: String? = null) {
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+        if (term != null) LabelWithExplain(label, term, Modifier.weight(1f), MaterialTheme.typography.bodySmall, Muted)
+        else Text(label, style = MaterialTheme.typography.bodySmall, color = Muted, modifier = Modifier.weight(1f))
         Text(value, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
     }
 }

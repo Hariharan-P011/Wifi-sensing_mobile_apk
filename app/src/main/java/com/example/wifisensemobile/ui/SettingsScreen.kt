@@ -1,5 +1,15 @@
 package com.example.wifisensemobile.ui
 
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.material.icons.filled.Clear
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.saveable.rememberSaveable
+import com.example.wifisensemobile.mode.SettingsSearch
+import com.example.wifisensemobile.mode.UiMode
 import android.content.pm.PackageManager
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.rememberScrollState
@@ -31,26 +41,45 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 fun SettingsScreen(
     autoScan: Boolean, onAutoScan: (Boolean) -> Unit, onOpenDrone: () -> Unit, versionName: String = appVersion(),
-    cloud: CloudUiState = CloudUiState(), cloudActions: CloudActions = CloudActions()
+    cloud: CloudUiState = CloudUiState(), cloudActions: CloudActions = CloudActions(),
+    mode: UiMode = UiMode.DEFAULT, onMode: (UiMode) -> Unit = {}
 ) {
     var showAbout by remember { mutableStateOf(false) }
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(ScreenPadding), verticalArrangement = ScreenGap) {
-        ScreenTitle("Settings")
-        Panel {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text("Auto scan")
-                    Hint("Scan every 30 s while the app is open.")
+    var query by rememberSaveable { mutableStateOf("") }
+    CompositionLocalProvider(LocalSettingsQuery provides query, LocalUiMode provides mode) {
+        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(ScreenPadding), verticalArrangement = ScreenGap) {
+            ScreenTitle("Settings")
+            OutlinedTextField(
+                query, { query = it }, Modifier.fillMaxWidth(), singleLine = true, label = { Text("Search settings") },
+                leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
+                trailingIcon = { if (query.isNotEmpty()) IconButton({ query = "" }) { Icon(Icons.Filled.Clear, contentDescription = "Clear search") } }
+            )
+            SettingCard(
+                "Mode", "How much detail the app shows. Switching never loses data.", keywords = "simple advanced expert detail level",
+                changed = mode != UiMode.DEFAULT, onReset = { onMode(UiMode.DEFAULT) },
+                below = {
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(Dimens.s)) {
+                        UiMode.entries.forEach { m -> FilterChip(mode == m, { onMode(m) }, { Text(m.label) }) }
+                    }
+                    Hint(mode.summary)
                 }
-                Switch(checked = autoScan, onCheckedChange = onAutoScan)
-            }
+            )
+            SettingCard(
+                "Auto scan", "Scan every 30 s while the app is open.", keywords = "scan wifi networks",
+                changed = autoScan, onReset = { onAutoScan(false) },
+                trailing = { Switch(checked = autoScan, onCheckedChange = onAutoScan) }
+            )
+            SettingCard("Drone watch (experimental)", "Looks for Wi-Fi links that resemble a drone.", keywords = "drone detection", minMode = UiMode.EXPERT, onClick = onOpenDrone,
+                trailing = { Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null, tint = Muted) })
+            if (SettingsSearch.matches(query, "cloud backup sync account sign in passphrase share encrypted")) CloudSection(cloud, cloudActions)
+            SettingCard("About", "Version $versionName", keywords = "version licence", onClick = { showAbout = true },
+                trailing = { Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null, tint = Muted) })
+            if (query.isNotBlank()) Hint("Search looks through the settings shown in the ${mode.label} mode.")
         }
-        Panel { SettingsRow("Drone watch (experimental)", "Looks for Wi-Fi links that resemble a drone.", onOpenDrone) }
-        CloudSection(cloud, cloudActions)
-        Panel { SettingsRow("About", "Version $versionName", { showAbout = true }) }
     }
     if (showAbout) AlertDialog(
         onDismissRequest = { showAbout = false },
@@ -58,17 +87,6 @@ fun SettingsScreen(
         title = { Text("Wi-Fi Sense") },
         text = { Text("Version $versionName\n\nAnalyses nearby Wi-Fi. Everything stays on this phone unless you turn on the optional cloud backup.") }
     )
-}
-
-@Composable
-private fun SettingsRow(title: String, subtitle: String, onClick: () -> Unit) {
-    Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable(onClick = onClick), verticalAlignment = Alignment.CenterVertically) {
-        Column(Modifier.weight(1f)) {
-            Text(title)
-            Hint(subtitle)
-        }
-        Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null, tint = Muted)
-    }
 }
 
 @Composable

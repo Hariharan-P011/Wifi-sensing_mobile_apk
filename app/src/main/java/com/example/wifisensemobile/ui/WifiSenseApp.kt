@@ -35,6 +35,7 @@ import com.example.wifisensemobile.viewmodel.MeshViewModel
 import androidx.compose.runtime.remember
 import com.example.wifisensemobile.viewmodel.NetworksViewModel
 import com.example.wifisensemobile.viewmodel.SettingsViewModel
+import com.example.wifisensemobile.viewmodel.UiModeViewModel
 
 /** Top-level destinations of the bottom bar. Drone watch is reached from Settings, under the Settings tab. */
 enum class Destination(val route: String, val icon: ImageVector, val label: String) {
@@ -58,6 +59,13 @@ fun WifiSenseApp(factory: androidx.lifecycle.ViewModelProvider.Factory, onScan: 
         Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) { androidx.compose.foundation.layout.Box(Modifier.safeDrawingPadding()) { SharedSurveyScreen(st, onCloseShared) } }
         return
     }
+    val modeVm: UiModeViewModel = viewModel(factory = factory)
+    val mode by modeVm.mode.collectAsStateWithLifecycle()
+    androidx.compose.runtime.CompositionLocalProvider(LocalUiMode provides mode) { AppShell(factory, onScan, modeVm) }
+}
+
+@Composable
+private fun AppShell(factory: androidx.lifecycle.ViewModelProvider.Factory, onScan: () -> Unit, modeVm: UiModeViewModel) {
     val nav = rememberNavController()
     val entry by nav.currentBackStackEntryAsState()
     val current = entry?.destination
@@ -134,7 +142,7 @@ fun WifiSenseApp(factory: androidx.lifecycle.ViewModelProvider.Factory, onScan: 
                     val c = vm.cloud
                     val activity = androidx.compose.ui.platform.LocalContext.current       // the Google account sheet needs an Activity
                     val actions = remember(c, activity) { CloudActions(c::signIn, c::register, c::signOut, c::createPassphrase, c::unlock, c::setBackup, c::setSync, c::setPhotos, c::setDiagnoses, c::setPeriodic, c::syncNow, { pw -> c.deleteEverything(pw, activity) }, { c.signInWithGoogle(activity) }) }
-                    SettingsScreen(scan.autoScan, vm::setAutoScan, onOpenDrone = { nav.navigate(DRONE_ROUTE) }, cloud = cloud, cloudActions = actions)
+                    SettingsScreen(scan.autoScan, vm::setAutoScan, onOpenDrone = { nav.navigate(DRONE_ROUTE) }, cloud = cloud, cloudActions = actions, mode = LocalUiMode.current, onMode = modeVm::setMode)
                 }
                 composable(DRONE_ROUTE) {
                     val vm: DroneViewModel = viewModel(factory = factory)

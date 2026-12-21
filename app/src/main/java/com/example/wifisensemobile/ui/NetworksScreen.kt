@@ -1,6 +1,7 @@
 package com.example.wifisensemobile.ui
 
 import androidx.compose.ui.semantics.stateDescription
+import com.example.wifisensemobile.mode.UiMode
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.contentDescription
@@ -104,7 +105,10 @@ fun NetworksScreen(
         item {
             Panel("Channel congestion • ${band.label}") {
                 ChannelChart(congestion, rec?.best?.channel, state.myHotspot?.takeIf { it.band == band }?.channel)
-                Hint("Bar = how much nearby APs overlap the channel, weighted by their signal. Green = quiet. It is an overlap estimate, not measured airtime.")
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.weight(1f)) { Hint("Bar = how much nearby APs overlap the channel, weighted by their signal. Green = quiet. It is an overlap estimate, not measured airtime.") }
+                    Explain("congestion")
+                }
             }
         }
         if (state.ranking.isNotEmpty()) {
@@ -152,11 +156,16 @@ private fun NetworkCard(n: WifiNetwork, state: ScanUiState, onMyHotspot: (String
         }
         Text("Channel ${n.channel} • ${n.band.label} • ${n.channelWidthMhz} MHz • ${signalBand(n.rssi)}")
         if (level != null) Text("Channel congestion: ${level.level.label} (${level.score}/100)", color = levelColor(level.level), style = MaterialTheme.typography.bodySmall)
-        state.vendors[n.bssid.lowercase()]?.let { Hint("Vendor: $it") }
-        Hint("${n.bssid}${state.smoothedRssi[n.bssid]?.let { " • avg ${"%.1f".format(it)} dBm" } ?: ""}")
+        ShowAt(UiMode.ADVANCED) {
+            state.vendors[n.bssid.lowercase()]?.let { Hint("Vendor: $it") }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.weight(1f)) { Hint("${n.bssid}${state.smoothedRssi[n.bssid]?.let { " • avg ${"%.1f".format(it)} dBm" } ?: ""}") }
+                Explain("BSSID")
+            }
+        }
         state.movingAps[n.bssid.lowercase()]?.let { Text("Possibly a moving or temporary access point: ${it.joinToString("; ").lowercase()}.", style = MaterialTheme.typography.bodySmall, color = Amber) }
         state.securityHints[n.bssid.lowercase()]?.forEach { Text("Hint: ${it.text}", style = MaterialTheme.typography.bodySmall, color = if (it.severity >= 2) Danger else Amber) }
-        Hint(n.capabilities)
+        ShowAt(UiMode.ADVANCED) { Hint(n.capabilities) }
         val sel = Modifier.semantics { selected = mine; stateDescription = if (mine) "Selected" else "Not selected" }
         if (mine) Button(onClick = { onMyHotspot(null) }, modifier = sel) { Icon(Icons.Filled.Check, null, Modifier.size(18.dp)); Spacer(Modifier.width(Dimens.s)); Text("This is my hotspot") }
         else OutlinedButton(onClick = { onMyHotspot(n.bssid) }, modifier = sel) { Text("This is my hotspot") }

@@ -14,6 +14,7 @@ fun appViewModelFactory(c: AppContainer): ViewModelProvider.Factory = viewModelF
     initializer { DiagnoseViewModel(c.scanRepository, c.diagnosisDao, c.gatewayProbe) }
     initializer { ShareViewModel(c.cloudController, c.surveyRepository) }
     initializer { SharedSurveyViewModel(c.cloud) }
+    initializer { UiModeViewModel(c.uiSettings) }
     initializer { DroneViewModel(c.scanRepository) }
     initializer { SettingsViewModel(c.scanRepository, c.cloudController) }
 }
