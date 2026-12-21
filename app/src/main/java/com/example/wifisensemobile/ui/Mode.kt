@@ -106,7 +106,7 @@ fun SettingCard(
             }
             trailing?.invoke()
         }
-        if (changed && onReset != null) TextButton(onClick = onReset) { Text("Reset to default") }
         below?.invoke()
+        if (changed && onReset != null) TextButton(onClick = onReset) { Text("Reset to default") }
     }
 }

@@ -64,3 +64,11 @@ Mode lives in Settings (and a quick switch in the Map overflow), is **remembered
 
 ## Review later (defaults taken during the build)
 (agents append here)
+- S1 A1: "move the router" is advised only when the good-area (-67 dBm) share rises by >= 5 points (`Recommendations.MIN_GAIN_PCT`); the "or weak area shrinks" alternative was not added (it would need a weak-area measure and the good-share rule already covers it).
+- S1 A2: Back from any tab returns to Diagnose (the start tab); Back on Diagnose exits. Nested screens (Drone watch, session screens) still go back one level first.
+- S1 A3: a one-finger drag on the plan canvas that no draw tool claims now scrolls the page (it no longer pans the plan); panning/zooming the plan needs two fingers or the zoom buttons. Wall slivers under 0.2 m (left beside a door cut) are dropped in `Plan.derivedWalls`.
+- S1 A5: all heat layers use one viridis-like ramp, bright = good (signal, interference clear, fast link, low uncertainty); shared-view dots use the signal ramp plus the dBm value.
+- S1 A7: "Create account" is a filled tonal button (it was an outlined button that looked disabled); "Stop session" asks to confirm; every survey step opens scrolled to the top.
+- S1 modes: Mode is shown in Settings only (the quick switch in the Map overflow comes with S3/S4); existing alpha users also start in Simple because nothing is stored yet. Drone watch is hidden below Expert (it is still reachable by Settings search once in Expert). Settings search covers the settings visible in the current mode. Reset exists on Mode (default Simple) and Auto scan (default off); Cloud settings have no changed-dot yet.
+- S1 "?" explainers: placed on BSSID, channel congestion and the model card rows (P0, path-loss exponent, RMSE, leave-one-out); the rest of the UI is for S3/S4. Glossary term check lives in `app/src/test/.../GlossaryUsageTest.kt` (scans `Explain("..")`, `LabelWithExplain(.., "..")` and `term = ".."`).
+- S1 visibility already applied: model card (Results) = Expert; vendor, BSSID and capabilities lines in the Networks list = Advanced+.

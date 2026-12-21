@@ -237,7 +237,7 @@ private fun editorHint(s: EditorState): String {
         }
     }
     return when (s.tool) {
-        PlanTool.SELECT -> "Tap a shape to select it, drag a corner to move it. Drag empty space to pan; pinch or use the zoom buttons."
+        PlanTool.SELECT -> "Tap a shape to select it, drag a corner to move it. Drag empty space to scroll the page; two fingers pan and zoom the plan."
         PlanTool.RECTANGLE -> if (s.draft.isEmpty()) "Drag from one corner to the opposite corner (or tap two corners). Sizes snap to 0.1 m." else "Tap the opposite corner."
         PlanTool.POLYGON -> if (s.draft.size < 3) "Tap each corner of the room, ${3 - s.draft.size} more at least." else "Tap the first corner again, or press Close shape."
         PlanTool.WALL -> if (s.draft.isEmpty()) "Tap one end of the wall." else "Tap the other end."
