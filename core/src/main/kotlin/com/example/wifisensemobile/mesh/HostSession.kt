@@ -195,8 +195,8 @@ class HostSession(
         val p = peers[peer] ?: return
         when (val v = inbound.receive(peer, bytes, clock())) {
             is Verdict.Dropped -> {
-                // a re-sent sample we already hold: tell the sender so it stops
-                (v.msg as? Sample)?.let { if (it.deviceId == p.deviceId && it.id in knownIds) send(peer, Ack(listOf(it.id))) }
+                // a re-sent sample we already hold, or one refused as out of range (it would never be accepted): tell the sender so it stops resending
+                (v.msg as? Sample)?.let { if (it.deviceId == p.deviceId && (it.id in knownIds || v.reason == DropReason.OUT_OF_RANGE)) send(peer, Ack(listOf(it.id))) }
             }
             is Verdict.Ok -> { p.lastSeen = clock(); handle(p, v.msg); onChange() }
         }

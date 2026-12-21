@@ -110,7 +110,7 @@ class Inbound(private val codec: Codec, private val bounds: () -> Room?) {
         val v = codec.decode(bytes)
         if (v is Verdict.Dropped) return drop(v.reason)
         val msg = (v as Verdict.Ok).msg
-        if (!Validate.inRange(msg, bounds())) return drop(DropReason.OUT_OF_RANGE)
+        if (!Validate.inRange(msg, bounds())) return drop(DropReason.OUT_OF_RANGE, msg)
         if (msg is Sample) {
             val key = peer to msg.deviceId        // per sender: another phone claiming this deviceId cannot move its counter
             val last = lastSeq[key]

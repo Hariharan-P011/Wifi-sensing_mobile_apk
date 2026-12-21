@@ -79,6 +79,19 @@ class MeshSessionTest {
         assertEquals(1, w.host.droppedByReason[DropReason.WRONG_SENDER])
     }
 
+    @Test fun outOfRangeSamplesAreAckedSoTheyAreNotResentAndStepDriftIsClamped() {
+        val w = SimWorld(); val (a) = joined(w, 0.0)
+        val codec = Codec(w.payload.secret)
+        val acks = ArrayList<Msg>()
+        w.hostTransport.tap = { _, b -> (codec.decode(b) as? Verdict.Ok)?.msg?.let { if (it is Ack) acks += it } }
+        val far = Sample(java.util.UUID.randomUUID().toString(), "p1", 99, 0, 80.0, 2.0, null, "", "5", -50.0, 1.0, 5, "scan")
+        a.transport.inject("host", codec.encode(far)); w.net.runFor(1_000)
+        assertEquals(0, w.host.state().totalSamples)
+        assertEquals(listOf(far.id), acks.flatMap { (it as Ack).ids })
+        assertTrue(a.sendAt(80.0, -3.0)); w.net.runFor(1_000)               // drifted past the walls: clamped onto the plan, accepted
+        assertEquals(1, w.host.state().totalSamples); assertEquals(0, a.session.state.unacked)
+    }
+
     @Test fun aLostSampleIsResentAndStoredOnce() {
         val w = SimWorld(); val (a) = joined(w, 0.0)
         a.transport.dropOutgoing = 1

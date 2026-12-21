@@ -64,7 +64,9 @@ class HelperSession(
         val h = host ?: return false
         if (st.status != HelperStatus.JOINED && st.status != HelperStatus.CALIBRATING) return false
         val now = clock()
-        val s = Sample(UUID.randomUUID().toString(), deviceId, ++seq, sync.toHost(now), x, y, z, bssid, band, median, stdDev, count, source)
+        val room = st.plan?.bounds()      // a step walk can drift past the walls: keep the point on the plan
+        val cx = room?.let { x.coerceIn(0.0, it.widthM) } ?: x; val cy = room?.let { y.coerceIn(0.0, it.lengthM) } ?: y
+        val s = Sample(UUID.randomUUID().toString(), deviceId, ++seq, sync.toHost(now), cx, cy, z, bssid, band, median, stdDev, count, source)
         outbox[s.id] = s to now
         send(h, s); onChange(); return true
     }
