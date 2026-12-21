@@ -20,7 +20,9 @@ data class SurveyBundle(
     val walls: List<BundleWall> = emptyList(),
     val points: List<BundlePoint> = emptyList(),
     /** Optional (user setting): a JPEG of the plan photo, base64. */
-    val backdropJpegBase64: String? = null
+    val backdropJpegBase64: String? = null,
+    /** The ask-once answers of this survey (null = not asked). Optional, so bundles from older versions still decode. */
+    val routerMovable: Boolean? = null, val cablePossible: Boolean? = null
 ) {
     companion object {
         const val FORMAT = 1
@@ -38,6 +40,8 @@ data class SurveyBundle(
 
         private const val MAX_SIZE_M = 500.0
         private const val MARGIN_M = 5.0
+        /** Longest room name accepted (the app itself stops at 40). */
+        const val MAX_NAME = 80
 
         /** Shared links are untrusted input: every number must be finite and the sizes and places sane. Throws [InvalidBundleException]. */
         fun validate(b: SurveyBundle) {
@@ -50,6 +54,7 @@ data class SurveyBundle(
             if (b.walls.any { !x(it.x1) || !x(it.x2) || !y(it.y1) || !y(it.y2) }) bad("walls")
             if (b.points.any { !x(it.x) || !y(it.y) || !it.rssi.isFinite() || it.stdDev?.isFinite() == false || it.z?.isFinite() == false }) bad("points")
             for (s in b.shapes) {
+                if ((s.name?.length ?: 0) > MAX_NAME) bad("room name")
                 val v = s.points.split(';').filter { it.isNotBlank() }
                 if (PointsCodec.decode(s.points).size != v.size) bad("shape")           // a malformed or non-finite vertex
                 if (PointsCodec.decode(s.points).any { !x(it.x) || !y(it.y) }) bad("shape")
@@ -59,7 +64,8 @@ data class SurveyBundle(
     }
 }
 
-@Serializable data class BundleShape(val kind: String, val material: String, val points: String)
+/** [name] and [important] are for rooms only; optional so bundles from older versions still decode. */
+@Serializable data class BundleShape(val kind: String, val material: String, val points: String, val name: String? = null, val important: Boolean = false)
 @Serializable data class BundleWall(val x1: Double, val y1: Double, val x2: Double, val y2: Double, val material: String)
 @Serializable data class BundlePoint(
     val x: Double, val y: Double, val rssi: Double, val recordedAt: Long,

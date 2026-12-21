@@ -61,11 +61,22 @@ data class Plan(
         return Room(v.maxOf { it.x }, v.maxOf { it.y })
     }
 
+    /** True when [w] has plan on both sides (a wall between rooms or inside one), not on the outer edge of the plan. */
+    fun isInterior(w: Wall): Boolean {
+        val dx = w.b.x - w.a.x; val dy = w.b.y - w.a.y
+        val len = hypot(dx, dy)
+        if (len < 1e-6) return false
+        val mx = (w.a.x + w.b.x) / 2; val my = (w.a.y + w.b.y) / 2
+        val nx = -dy / len * SIDE_M; val ny = dx / len * SIDE_M
+        return contains(Point2(mx + nx, my + ny)) && contains(Point2(mx - nx, my - ny))
+    }
+
     /** True when [p] is inside (or on the edge of) any room. */
     fun contains(p: Point2): Boolean = rooms.any { Geometry.pointInPolygon(p, it.vertices) }
 
     companion object {
         private const val MIN_WALL_M = 0.2
+        private const val SIDE_M = 0.2
         fun rectangle(widthM: Double, lengthM: Double, material: WallMaterial = WallMaterial.DRYWALL) =
             Plan(rooms = listOf(PlanRoom(Geometry.rect(Point2(0.0, 0.0), Point2(widthM, lengthM)), material)))
     }

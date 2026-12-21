@@ -93,4 +93,13 @@ class CloudCryptoTest {
         assertEquals(PassphraseStrength.Level.WEAK, PassphraseStrength.rate("aaaaaaaaaaaaaaaa"))
         assertEquals(PassphraseStrength.Level.STRONG, PassphraseStrength.rate("correct horse battery staple 42"))
     }
+
+    @Test fun roomNamesStarAndAnswersRoundTripAndOldBundlesStillDecode() {
+        val named = bundle.copy(shapes = listOf(BundleShape("ROOM", "DRYWALL", "0,0;4,0;4,3;0,3", "Office", true)), routerMovable = true, cablePossible = false)
+        assertEquals(named, SurveyBundle.decode(SurveyBundle.encode(named)))
+        val old = """{"format":1,"syncId":"s","updatedAt":1,"name":"n","widthM":4.0,"lengthM":3.0,"hotspotX":1.0,"hotspotY":1.0,"hotspotSsid":"a","hotspotBssid":"b","createdAt":1,"shapes":[{"kind":"ROOM","material":"DRYWALL","points":"0,0;4,0;4,3;0,3"}]}"""
+        val b = SurveyBundle.decode(old.toByteArray())
+        assertNull(b.shapes[0].name); assertEquals(false, b.shapes[0].important); assertNull(b.routerMovable)
+        try { SurveyBundle.validate(named.copy(shapes = listOf(BundleShape("ROOM", "DRYWALL", "0,0;4,0;4,3;0,3", "x".repeat(500))))); fail("expected InvalidBundleException") } catch (_: InvalidBundleException) {}      // untrusted input: absurd name
+    }
 }

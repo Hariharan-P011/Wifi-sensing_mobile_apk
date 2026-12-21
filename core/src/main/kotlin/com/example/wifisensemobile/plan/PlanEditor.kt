@@ -54,6 +54,14 @@ data class EditorState(
         return copy(material = m).commit(p)
     }
 
+    /** Names room [index] (blank clears the name); one undo step. */
+    fun withRoomName(index: Int, name: String): EditorState =
+        if (index !in plan.rooms.indices) this else commit(plan.copy(rooms = plan.rooms.mapAt(index) { it.copy(name = name.trim().take(MAX_NAME).ifBlank { null }) }))
+
+    /** Stars or unstars room [index] (an important room counts x3 in the advice). */
+    fun withRoomImportant(index: Int, important: Boolean): EditorState =
+        if (index !in plan.rooms.indices) this else commit(plan.copy(rooms = plan.rooms.mapAt(index) { it.copy(important = important) }))
+
     fun undo(): EditorState = if (past.isEmpty()) this else copy(plan = past.last(), past = past.dropLast(1), future = future + plan, draft = emptyList(), selection = null, dragTo = null)
 
     fun redo(): EditorState = if (future.isEmpty()) this else copy(plan = future.last(), future = future.dropLast(1), past = past + plan, draft = emptyList(), selection = null, dragTo = null)
@@ -204,6 +212,7 @@ data class EditorState(
         const val GRID_M = 0.1
         const val MIN_SIDE = 0.2
         const val MAX_HISTORY = 100
+        const val MAX_NAME = 40
 
         private fun grid(v: Double) = Math.round(v / GRID_M).coerceAtLeast(0) / 10.0
         private fun cm(v: Double) = Math.round(v * 100).coerceAtLeast(0) / 100.0
