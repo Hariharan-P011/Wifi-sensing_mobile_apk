@@ -54,7 +54,8 @@ class StepsModeTest {
 
     @Test fun walkIsCorrectedToTheSecondWaypoint() {
         val vm = viewModel()
-        assertEquals(PositionMode.STEPS, vm.survey.value.mode)          // default without ARCore
+        assertEquals(PositionMode.TAPS, vm.survey.value.mode)           // default without ARCore is Taps; Walk mode (Steps) is a choice
+        vm.setMode(PositionMode.STEPS)
         vm.setPlan(Plan.rectangle(10.0, 6.0)); vm.confirmPlan()
         vm.placeHotspot(Point2(1.0, 1.0))
         vm.chooseHotspotNetwork(com.example.wifisensemobile.model.WifiNetwork("Hot", "aa:bb:cc:dd:ee:ff", -50, 2437, 6, "[ESS]"))

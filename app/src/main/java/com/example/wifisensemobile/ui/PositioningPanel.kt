@@ -44,7 +44,7 @@ internal fun PositioningPanelContent(mode: PositionMode, arAvailable: Boolean, s
         Hint(
             when (mode) {
                 PositionMode.AR -> "Phone camera tracks where you walk. Most accurate."
-                PositionMode.STEPS -> "Counts your steps; you confirm a few known spots on the plan."
+                PositionMode.STEPS -> "Beta: counts your steps while you walk; you confirm a few known spots on the plan. Less exact than tapping."
                 PositionMode.TAPS -> "You tap on the plan where you stand."
             }
         )
@@ -81,7 +81,7 @@ internal fun ModeControls(vm: MapViewModel, s: SurveyUiState) {
 private fun ArControls(vm: MapViewModel, ar: ArUiState, measuring: Boolean) {
     val ctx = LocalContext.current
     val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
-        if (ok) vm.startAr() else vm.say("AR needs the Camera permission to track your position (pictures are never saved). Allow it in Android settings, or use Steps.")
+        if (ok) vm.startAr() else vm.say("AR needs the Camera permission to track your position (pictures are never saved). Allow it in Android settings, or use Walk mode.")
     }
     val granted = ContextCompat.checkSelfPermission(ctx, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
     ArPanelContent(ar, measuring,
@@ -119,7 +119,7 @@ internal fun ArPanelContent(
             ArStage.TRACKING -> {}
         }
         if (ar.stage != ArStage.IDLE) OutlinedButton(onClick = onStop) { Text("Stop AR") }
-        if (ar.stage != ArStage.IDLE && ar.tracking != ArTracking.TRACKING) OutlinedButton(onClick = onSwitch) { Text("Switch to Steps") }
+        if (ar.stage != ArStage.IDLE && ar.tracking != ArTracking.TRACKING) OutlinedButton(onClick = onSwitch) { Text("Switch to Walk mode") }
     }
     if (ar.stage == ArStage.IDLE) Hint("AR uses the Camera permission (asked once). The camera view is only used to track movement; pictures are never saved.")
 }
@@ -129,7 +129,7 @@ internal fun ArPanelContent(
 private fun StepsControls(vm: MapViewModel, st: StepsUiState, measuring: Boolean) {
     val ctx = LocalContext.current
     val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
-        if (ok) vm.confirmWaypoint() else vm.say("Steps mode needs the Activity recognition permission to count steps. Allow it in Android settings, or use Taps.")
+        if (ok) vm.confirmWaypoint() else vm.say("Walk mode needs the Activity recognition permission to count steps. Allow it in Android settings, or use Taps.")
     }
     val needsPermission = Build.VERSION.SDK_INT >= 29 &&
         ContextCompat.checkSelfPermission(ctx, Manifest.permission.ACTIVITY_RECOGNITION) != PackageManager.PERMISSION_GRANTED

@@ -3,7 +3,7 @@ package com.example.wifisensemobile.positioning
 import android.content.Context
 
 /** How a survey reading gets its place on the plan. */
-enum class PositionMode(val label: String) { AR("AR"), STEPS("Steps"), TAPS("Taps") }
+enum class PositionMode(val label: String) { AR("AR"), STEPS("Walk mode (beta)"), TAPS("Taps") }
 
 /** App-wide positioning settings (mode is app-wide, not per survey: that would need a Room migration). */
 interface PositioningPrefs {

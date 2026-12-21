@@ -32,6 +32,12 @@ import com.example.wifisensemobile.data.NoBackdropFiles
 import com.example.wifisensemobile.plan.BackdropPose
 import com.example.wifisensemobile.plan.BackdropScale
 import com.example.wifisensemobile.plan.PlanTool
+import com.example.wifisensemobile.plan.QuickRoom
+import com.example.wifisensemobile.plan.QuickRooms
+import com.example.wifisensemobile.plan.Geometry
+import com.example.wifisensemobile.survey.Accuracy
+import com.example.wifisensemobile.survey.SurveyPreset
+import com.example.wifisensemobile.survey.SurveyTargets
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import com.example.wifisensemobile.plan.EditorState
@@ -81,6 +87,7 @@ const val LAYER_BEST = "best"
 const val LAYER_UNCERTAINTY = "uncertainty"
 const val LAYER_INTERFERENCE = "interference"
 const val LAYER_SPEED = "speed"
+const val LAYER_PROBLEMS = "problems"
 
 enum class SurveyStage { PLAN, HOTSPOT, MEASURE, RESULTS }
 
@@ -117,6 +124,13 @@ data class SurveyUiState(
     val stage: SurveyStage = SurveyStage.PLAN,
     /** The plan editor's state while drawing. Becomes [plan] when the step is confirmed. */
     val editor: EditorState = EditorState(),
+    /** What the survey is for (picks defaults only) and how thorough the readings are. */
+    val preset: SurveyPreset = SurveyPreset.DEFAULT,
+    val accuracy: Accuracy = Accuracy.DEFAULT,
+    /** The plan step shows the typed-rooms editor (true) or the drawing tools (false). */
+    val quickMode: Boolean = SurveyPreset.DEFAULT.quickRooms,
+    /** The router spot and network the current readings were taken with; going Back and Next again keeps the readings only if they are unchanged. */
+    val hotspotAtReadings: Pair<Point2, String>? = null,
     /** Photo behind the plan (private file, scale, opacity); null when none. */
     val backdrop: Backdrop? = null,
     /** Align mode: gestures on the editor canvas move, scale and rotate the photo instead of editing the plan. */
@@ -176,12 +190,26 @@ data class SurveyUiState(
     /** This phone hosts a running session. */
     val meshHosting: Boolean = false
 ) {
+    /** The rooms being edited as typed rooms; null when the plan has a shape quick rooms cannot show (then it must be drawn). */
+    val quickRooms: List<QuickRoom>? get() = if (editor.plan.isEmpty) emptyList() else QuickRooms.fromPlan(editor.plan)
+
+    /** How many readings to aim for: from the preset, the accuracy and the size of the plan. */
+    val targetReadings: Int get() = SurveyTargets.readings(preset, accuracy, (if (stage == SurveyStage.PLAN) editor.plan else plan).rooms.sumOf { Geometry.polygonArea(it.vertices) })
+
     /** Every wall the signal model sees: room edges, free walls and obstacle edges, openings cut out. */
     val walls: List<Wall> get() = plan.derivedWalls()
 
     /** The hotspot's channel: chosen network, else the first reading that heard it with a channel. */
     val hotspotFreq: Int get() = hotspotFreqMhz.takeIf { it > 0 }
         ?: points.flatMap { it.aps }.firstOrNull { it.bssid.equals(hotspotBssid, true) && it.frequencyMhz > 0 }?.frequencyMhz ?: 0
+}
+
+/** Can the survey be at [target] now? Plan always; Router once the plan has a room; Measure once the router spot and network are chosen; Results once the map exists. */
+fun SurveyUiState.reachable(target: SurveyStage): Boolean = when (target) {
+    SurveyStage.PLAN -> true
+    SurveyStage.HOTSPOT -> editor.plan.bounds()?.let { it.widthM >= 1.0 && it.lengthM >= 1.0 } == true
+    SurveyStage.MEASURE -> reachable(SurveyStage.HOTSPOT) && hotspotPos != null && hotspotBssid.isNotBlank()
+    SurveyStage.RESULTS -> reachable(SurveyStage.MEASURE) && grid != null
 }
 
 /** The Map tab: room survey wizard, measuring, and saved surveys. */
@@ -203,7 +231,7 @@ class MapViewModel(
     val scan: StateFlow<ScanUiState> = scans.state
 
     private fun freshSurvey() = SurveyUiState(
-        mode = prefs.mode?.takeIf { it != PositionMode.AR || arAvailable } ?: if (arAvailable) PositionMode.AR else PositionMode.STEPS,
+        mode = prefs.mode?.takeIf { it != PositionMode.AR || arAvailable } ?: if (arAvailable) PositionMode.AR else PositionMode.TAPS,
         arAvailable = arAvailable, showTip = !prefs.tipSeen
     )
 
@@ -404,7 +432,7 @@ class MapViewModel(
     /** Back to the plan editor from the Measure step, keeping the readings. */
     fun editPlanFromMeasure() {
         stopWalk(); stopAr()
-        _survey.update { it.copy(stage = SurveyStage.PLAN, planReturn = true, editor = it.editor.loaded(it.plan), message = "") }
+        _survey.update { it.copy(stage = SurveyStage.PLAN, planReturn = true, editor = it.editor.loaded(it.plan), quickMode = it.quickMode && QuickRooms.fromPlan(it.plan) != null, message = "") }
     }
 
     /** Leaves the editor without applying changes (only when it was opened from Measure). */
@@ -422,9 +450,87 @@ class MapViewModel(
     fun confirmHotspot() {
         val s = _survey.value
         if (s.hotspotPos == null || s.hotspotBssid.isBlank()) return
+        if (s.points.isNotEmpty() && s.hotspotAtReadings == s.hotspotPos to s.hotspotBssid) {      // Back and Next again without changing the router: nothing is lost
+            _survey.update { it.copy(stage = SurveyStage.MEASURE, message = "") }
+            return
+        }
         _survey.update { it.copy(stage = SurveyStage.MEASURE, points = emptyList(), grid = null, fit = null, uncertainty = null, nextSpot = null, apMaps = emptyList(), layer = LAYER_HOTSPOT, savedSurveyId = null,
-            message = "Stand somewhere in the room and tap that spot on the plan.") }
+            hotspotAtReadings = s.hotspotPos to s.hotspotBssid, message = "Stand somewhere in the room and tap that spot on the plan.") }
     }
+
+    /** One step back (system Back and the Back button): Results, Measure, Router, Plan; at Plan only "cancel" when the plan was opened from Measure. */
+    fun goBack() {
+        when (_survey.value.stage) {
+            SurveyStage.RESULTS -> backTo(SurveyStage.MEASURE)
+            SurveyStage.MEASURE -> backTo(SurveyStage.HOTSPOT)
+            SurveyStage.HOTSPOT -> backTo(SurveyStage.PLAN)
+            SurveyStage.PLAN -> if (_survey.value.planReturn) cancelPlanEdit()
+        }
+    }
+
+    /** The next step, if its conditions are met (the plan is valid, the router spot and network are chosen, the map exists). */
+    fun goNext() {
+        when (_survey.value.stage) {
+            SurveyStage.PLAN -> confirmPlan()
+            SurveyStage.HOTSPOT -> confirmHotspot()
+            SurveyStage.MEASURE -> showResults()
+            SurveyStage.RESULTS -> {}
+        }
+    }
+
+    /** Can the stepper jump to [target] right now? Earlier steps always; later ones only when everything before them is in place. */
+    fun reachable(target: SurveyStage): Boolean = _survey.value.reachable(target)
+
+    /** Jumps to [target] when [reachable]: backwards at once, forwards by confirming each step on the way. */
+    fun goTo(target: SurveyStage) {
+        if (!reachable(target)) return
+        while (_survey.value.stage.ordinal > target.ordinal) goBack()
+        while (_survey.value.stage.ordinal < target.ordinal) {
+            val before = _survey.value.stage
+            goNext()
+            if (_survey.value.stage == before) return
+        }
+    }
+
+    // ---------------------------------------------------------------- presets and quick rooms
+
+    fun setPreset(p: SurveyPreset) {
+        val s = _survey.value
+        if (p.quickRooms && s.quickRooms == null) {
+            _survey.update { it.copy(fieldError = "This plan has shapes that typed rooms cannot show. Keep drawing, or start a new survey.") }
+            return
+        }
+        if (p == SurveyPreset.PRO && arAvailable && s.mode != PositionMode.AR) setMode(PositionMode.AR)
+        _survey.update { it.copy(preset = p, quickMode = p.quickRooms, fieldError = null) }
+    }
+
+    fun setAccuracy(a: Accuracy) = _survey.update { it.copy(accuracy = a) }
+
+    /** Advanced and up: switch the plan step between typed rooms and the drawing tools without losing the plan. */
+    fun setQuickMode(on: Boolean) {
+        if (on && _survey.value.quickRooms == null) { _survey.update { it.copy(fieldError = "This plan has shapes that typed rooms cannot show.") }; return }
+        _survey.update { it.copy(quickMode = on, fieldError = null) }
+    }
+
+    /** Adds a room by name and size, placed beside the last one. False (with a message) when the size is invalid or the preset allows no more rooms. */
+    fun addQuickRoom(name: String, widthM: Double, lengthM: Double): Boolean {
+        val s = _survey.value
+        val rooms = s.quickRooms ?: return false
+        if (s.preset.maxRooms?.let { rooms.size >= it } == true) {
+            _survey.update { it.copy(fieldError = "A quick check covers one room. Pick Whole home to add more.") }; return false
+        }
+        val added = QuickRooms.add(rooms, name.trim().take(MAX_ROOM_NAME), widthM, lengthM)
+        if (added == null) { _survey.update { it.copy(fieldError = "Each side must be between ${QuickRooms.MIN_SIDE_M.toInt()} and ${QuickRooms.MAX_SIDE_M.toInt()} m.") }; return false }
+        setQuickRooms(added)
+        return true
+    }
+
+    fun moveQuickRoom(index: Int, x: Double, y: Double) { _survey.value.quickRooms?.let { setQuickRooms(QuickRooms.move(it, index, x, y)) } }
+    fun removeQuickRoom(index: Int) { _survey.value.quickRooms?.let { setQuickRooms(QuickRooms.remove(it, index)) } }
+    fun renameQuickRoom(index: Int, name: String) { _survey.value.quickRooms?.let { r -> setQuickRooms(r.mapIndexed { i, q -> if (i == index) q.copy(name = name.take(MAX_ROOM_NAME)) else q }) } }
+    fun setQuickRoomImportant(index: Int, important: Boolean) { _survey.value.quickRooms?.let { r -> setQuickRooms(r.mapIndexed { i, q -> if (i == index) q.copy(important = important) else q }) } }
+
+    private fun setQuickRooms(rooms: List<QuickRoom>) = _survey.update { it.copy(editor = it.editor.loaded(QuickRooms.toPlan(rooms)), fieldError = null) }
 
     fun backTo(stage: SurveyStage) { stopWalk(); stopAr(); _survey.update { it.copy(stage = stage, message = "", heightBand = null).remodel() } }
 
@@ -452,7 +558,7 @@ class MapViewModel(
         if (!scans.hasPermission()) { _survey.update { it.copy(message = "Grant location permission first (tap Scan on the Networks tab).") }; return }
         _survey.update { it.copy(measuring = true, message = "Measuring at (${formatMetres(pos.x)}, ${formatMetres(pos.y)}) m. Hold still...") }
         viewModelScope.launch {
-            val rssi = scans.readHotspotRssi(s.hotspotBssid)
+            val rssi = scans.readHotspotRssi(s.hotspotBssid, s.accuracy.samples)
             if (rssi == null) {
                 _survey.update { it.copy(measuring = false,
                     message = "Could not see ${s.hotspotSsid.ifBlank { "the router" }} from here. Is it on, and is Location enabled?") }
@@ -492,7 +598,7 @@ class MapViewModel(
         val w = walk
         val now = clock()
         if (w == null) {
-            if (!sensors.available) { _survey.update { it.copy(message = "This phone has no motion sensors for Steps mode. Use Taps.") }; return }
+            if (!sensors.available) { _survey.update { it.copy(message = "This phone has no motion sensors for Walk mode. Use Taps.") }; return }
             walk = StepWalk(Waypoint(at, now))
             sensors.start(::onMotion)
             _survey.update { it.copy(message = "Walk to the next spot. Stop and wait a moment at each place you want a reading.") }
@@ -530,7 +636,7 @@ class MapViewModel(
                 if (!scans.hasPermission()) { _survey.update { it.copy(message = "Grant location permission first (tap Scan on the Networks tab).") }; return }
                 _survey.update { it.copy(measuring = true, message = "Standing still: measuring. Hold still...") }
                 viewModelScope.launch {
-                    val rssi = scans.readHotspotRssi(s.hotspotBssid)
+                    val rssi = scans.readHotspotRssi(s.hotspotBssid, s.accuracy.samples)
                     if (rssi == null) {
                         _survey.update { it.copy(measuring = false, message = "Could not see ${s.hotspotSsid.ifBlank { "the router" }} from here.") }
                         return@launch
@@ -624,6 +730,8 @@ class MapViewModel(
 
     override fun onCleared() { sensors.stop() }
 
+    private companion object { const val MAX_ROOM_NAME = 40 }
+
     fun deleteLast() {
         _survey.update { val p = it.points.dropLast(1); it.copy(points = p, message = "Removed the last reading.").remodel() }
         viewModelScope.launch { persist() }
@@ -660,7 +768,7 @@ class MapViewModel(
     private fun editRoom(index: Int, f: (com.example.wifisensemobile.plan.PlanRoom) -> com.example.wifisensemobile.plan.PlanRoom) {
         _survey.update { s ->
             if (index !in s.plan.rooms.indices) s
-            else s.copy(plan = s.plan.copy(rooms = s.plan.rooms.mapIndexed { i, r -> if (i == index) f(r) else r }))
+            else s.plan.copy(rooms = s.plan.rooms.mapIndexed { i, r -> if (i == index) f(r) else r }).let { p -> s.copy(plan = p, editor = s.editor.loaded(p)) }   // the plan step reloads from the editor: keep both the same
         }
         persistIfSaved()
     }
@@ -691,7 +799,7 @@ class MapViewModel(
         val band = heightBand?.takeIf { it in HeightBand.available(points) }
         val pts = band?.let { HeightBand.slice(points, it) } ?: points
         val others = ApMaps.others(r, pts, hotspotBssid)
-        val layer = if (layer in listOf(LAYER_HOTSPOT, LAYER_BEST, LAYER_UNCERTAINTY, LAYER_INTERFERENCE, LAYER_SPEED) || others.any { it.bssid == layer }) layer else LAYER_HOTSPOT
+        val layer = if (layer in listOf(LAYER_HOTSPOT, LAYER_BEST, LAYER_UNCERTAINTY, LAYER_INTERFERENCE, LAYER_SPEED, LAYER_PROBLEMS) || others.any { it.bssid == layer }) layer else LAYER_HOTSPOT
         val next = Guidance.nextSpotByUncertainty(plan, hs, points) ?: Guidance.nextSpot(plan, points.map { it.pos }, hs)
         if (pts.size < HeatmapModel.MIN_POINTS_FOR_MAP) return copy(grid = null, fit = null, uncertainty = null, nextSpot = next, apMaps = others, layer = layer, heightBand = band)
         return copy(nextSpot = next, apMaps = others, layer = layer, heightBand = band)   // grid/fit/uncertainty follow from the model job in init
@@ -717,7 +825,7 @@ class MapViewModel(
         _survey.value = freshSurvey().copy(
             stage = SurveyStage.MEASURE, editor = EditorState().loaded(sv.plan), backdrop = sv.backdrop,
             room = sv.room, plan = sv.plan, hotspotPos = sv.hotspotPos, hotspotSsid = sv.hotspotSsid, hotspotBssid = sv.hotspotBssid,
-            points = sv.points, savedSurveyId = id, routerMovable = sv.routerMovable, cablePossible = sv.cablePossible,
+            points = sv.points, savedSurveyId = id, routerMovable = sv.routerMovable, cablePossible = sv.cablePossible, hotspotAtReadings = sv.hotspotPos to sv.hotspotBssid,
             hotspotFreqMhz = scans.state.value.networks.firstOrNull { it.bssid.equals(sv.hotspotBssid, true) }?.frequencyMhz ?: 0,
             message = "Loaded ${sv.name}. Tap the plan to add more readings."
         ).remodel()
@@ -729,7 +837,9 @@ class MapViewModel(
         val sv = surveys.load(id) ?: return@launch
         stopWalk(); stopAr()
         val photo = sv.backdrop?.let { b -> backdrops.duplicate(b.file)?.let { b.copy(file = it) } }
-        _survey.value = freshSurvey().copy(editor = EditorState().loaded(sv.plan), backdrop = photo, message = "Plan copied from ${sv.name}. Adjust it, then continue.")
+        val typed = QuickRooms.fromPlan(sv.plan) != null && photo == null      // a drawn plan or a photo backdrop is edited with the drawing tools
+        _survey.value = freshSurvey().copy(editor = EditorState().loaded(sv.plan), backdrop = photo, preset = if (typed) SurveyPreset.DEFAULT else SurveyPreset.PRO, quickMode = typed,
+            message = "Plan copied from ${sv.name}. Adjust it, then continue.")
     }
 
     fun deleteSurvey(id: Long) = viewModelScope.launch {

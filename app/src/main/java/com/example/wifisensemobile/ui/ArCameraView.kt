@@ -108,7 +108,7 @@ private class ArHost(
                 textureSet = false
                 viewportChanged = true
             } catch (e: Exception) {
-                return fail("AR could not start: ${e.javaClass.simpleName}. Use Steps mode.")
+                return fail("AR could not start: ${e.javaClass.simpleName}. Use Walk mode.")
             }
         }
         try { session?.resume() } catch (e: Exception) { session?.close(); session = null; return fail("Camera not available for AR (is another app using it?).") }

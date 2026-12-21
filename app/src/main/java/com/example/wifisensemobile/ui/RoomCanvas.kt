@@ -43,6 +43,9 @@ data class PlanOverlay(
     val targets: List<DeviceMark> = emptyList()
 )
 
+/** A room's name and verdict, drawn inside the room on the Results map. */
+data class RoomLabel(val pos: Point2, val name: String, val verdict: com.example.wifisensemobile.recommend.RoomVerdict)
+
 /** One phone in a session, drawn in its own colour. */
 data class DeviceMark(val pos: Point2, val color: Color, val label: String)
 
@@ -61,6 +64,7 @@ fun RoomCanvas(
     walls: List<Wall> = emptyList(),
     wallLabels: List<String> = emptyList(),
     plan: Plan? = null,
+    roomLabels: List<RoomLabel> = emptyList(),
     /** Overrides the heat colour of a cell (col, row); used by the best-AP layer. */
     cellColor: ((Int, Int) -> Color)? = null,
     overlay: PlanOverlay = PlanOverlay(),
@@ -152,6 +156,18 @@ fun RoomCanvas(
                 val x = if (o.x + 10f + tl.size.width > size.width) o.x - 10f - tl.size.width else o.x + 10f   // flip left at the edge
                 drawText(tl, topLeft = Offset(x, o.y - 28f))
             }
+        }
+        roomLabels.forEach { rl ->      // a dark chip with white name and a coloured verdict word: readable on every heat colour, light or dark theme
+            val c = px(rl.pos)
+            val nm = measurer.measure(if (rl.name.length > 14) rl.name.take(13) + "\u2026" else rl.name, label.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.Bold), softWrap = false)
+            val vd = measurer.measure(rl.verdict.label, label.copy(color = when (rl.verdict) {
+                com.example.wifisensemobile.recommend.RoomVerdict.GOOD -> Color(0xFF4ADE80); com.example.wifisensemobile.recommend.RoomVerdict.PARTLY -> Color(0xFFFBBF24); else -> Color(0xFFFCA5A5)
+            }), softWrap = false)
+            val w = maxOf(nm.size.width, vd.size.width) + 14f; val h = nm.size.height + vd.size.height + 8f
+            val tl = Offset((c.x - w / 2f).coerceIn(0f, (size.width - w).coerceAtLeast(0f)), (c.y - h / 2f).coerceIn(0f, (size.height - h).coerceAtLeast(0f)))
+            drawRoundRect(Color(0xE6000000), tl, Size(w, h), androidx.compose.ui.geometry.CornerRadius(8f, 8f))
+            drawText(nm, topLeft = Offset(tl.x + (w - nm.size.width) / 2f, tl.y + 4f))
+            drawText(vd, topLeft = Offset(tl.x + (w - vd.size.width) / 2f, tl.y + 4f + nm.size.height))
         }
         overlay.suggestion?.let {
             val c = px(it)

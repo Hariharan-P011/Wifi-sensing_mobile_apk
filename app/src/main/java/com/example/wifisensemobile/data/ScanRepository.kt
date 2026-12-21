@@ -198,20 +198,21 @@ class ScanRepository(
     /** The live link's RSSI, only when the phone is joined to [bssid] (used for calibration). */
     fun connectedRssi(bssid: String): Double? = scanner.connectedAp()?.takeIf { it.bssid.equals(bssid, true) }?.rssi?.toDouble()
 
-    suspend fun readHotspotRssi(bssid: String): HotspotReading? {
+    /** [samples]: how many readings of the live link to take and reduce to one (a scan-based reading is always one sample). */
+    suspend fun readHotspotRssi(bssid: String, samples: Int = ReadingStatistics.DEFAULT_SAMPLES): HotspotReading? {
         val connected = scanner.connectedAp()
         if (connected != null && connected.bssid.equals(bssid, true)) {
-            val samples = ArrayList<Int>()
-            repeat(ReadingStatistics.DEFAULT_SAMPLES) {
-                scanner.connectedAp()?.takeIf { c -> c.bssid.equals(bssid, true) }?.let { c -> samples += c.rssi }
+            val got = ArrayList<Int>()
+            repeat(samples) {
+                scanner.connectedAp()?.takeIf { c -> c.bssid.equals(bssid, true) }?.let { c -> got += c.rssi }
                 delay(ReadingStatistics.SAMPLE_INTERVAL_MS)
             }
-            if (samples.isNotEmpty()) {
-                val r = ReadingStatistics.summarize(samples.map { it.toDouble() })
+            if (got.isNotEmpty()) {
+                val r = ReadingStatistics.summarize(got.map { it.toDouble() })
                 val band = scanner.readLatestResults().firstOrNull { it.bssid.equals(bssid, true) }?.band?.label
                 return HotspotReading(
                     SurveyPoint(0.0, 0.0, r.median, r.stdDev.takeIf { r.count >= 2 }, r.count, "connected", bssid, band),
-                    "(live link, ${r.count} of ${samples.size} samples kept)"
+                    "(live link, ${r.count} of ${got.size} samples kept)"
                 )
             }
         }
