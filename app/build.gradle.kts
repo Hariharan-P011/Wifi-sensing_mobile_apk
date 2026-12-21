@@ -117,6 +117,10 @@ dependencies {
     "cloudImplementation"("com.google.firebase:firebase-auth")
     "cloudImplementation"("com.google.firebase:firebase-firestore")
     "cloudImplementation"("com.google.firebase:firebase-storage")
+    // Sign in with Google (cloud flavour): Credential Manager + the Google ID token helper, exchanged for a Firebase credential.
+    "cloudImplementation"("androidx.credentials:credentials:1.5.0")
+    "cloudImplementation"("androidx.credentials:credentials-play-services-auth:1.5.0")
+    "cloudImplementation"("com.google.android.libraries.identity.googleid:googleid:1.1.1")
 
     implementation("androidx.work:work-runtime-ktx:2.10.5")
     implementation("androidx.room:room-runtime:2.8.3")

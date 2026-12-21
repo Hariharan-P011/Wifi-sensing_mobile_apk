@@ -39,7 +39,8 @@ class CloudActions(
     val setBackup: (Boolean) -> Unit = {}, val setSync: (Boolean) -> Unit = {}, val setPhotos: (Boolean) -> Unit = {},
     val setDiagnoses: (Boolean) -> Unit = {}, val setPeriodic: (Boolean) -> Unit = {},
     val syncNow: () -> Unit = {},
-    val deleteEverything: (String) -> Unit = {}
+    val deleteEverything: (String) -> Unit = {},
+    val signInWithGoogle: () -> Unit = {}
 )
 
 /** Test hook: starts with the delete confirmation open. */
@@ -73,6 +74,7 @@ private fun SignedOut(state: CloudUiState, a: CloudActions) {
         Button(onClick = { a.signIn(email, password) }, enabled = !state.busy && email.isNotBlank() && password.isNotEmpty()) { Text("Sign in") }
         OutlinedButton(onClick = { a.register(email, password) }, enabled = !state.busy && email.isNotBlank() && password.length >= 6) { Text("Create account") }
     }
+    if (state.googleSupported) OutlinedButton(onClick = a.signInWithGoogle, enabled = !state.busy, modifier = Modifier.fillMaxWidth()) { Text("Sign in with Google") }
 }
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -136,9 +138,10 @@ private fun DeleteConfirm(state: CloudUiState, a: CloudActions, onCancel: () -> 
     var password by rememberSaveable { mutableStateOf("") }
     Text("Delete cloud data and account?", color = Danger, style = MaterialTheme.typography.titleSmall)
     Text("This deletes every backed-up survey, the key and shared links from the cloud, then your account. Surveys on this phone stay. It cannot be undone.", style = MaterialTheme.typography.bodySmall)
-    PasswordField(password, { password = it }, "Account password to confirm")
+    if (state.usesPassword) PasswordField(password, { password = it }, "Account password to confirm")
+    else Hint("You signed in with Google: you will be asked to confirm with your Google account.")
     Row(horizontalArrangement = Arrangement.spacedBy(Dimens.s)) {
-        Button(onClick = { a.deleteEverything(password) }, enabled = !state.busy && password.isNotEmpty(), colors = ButtonDefaults.buttonColors(containerColor = Danger)) { Text("Delete everything") }
+        Button(onClick = { a.deleteEverything(password) }, enabled = !state.busy && (password.isNotEmpty() || !state.usesPassword), colors = ButtonDefaults.buttonColors(containerColor = Danger)) { Text("Delete everything") }
         OutlinedButton(onClick = onCancel) { Text("Cancel") }
     }
 }

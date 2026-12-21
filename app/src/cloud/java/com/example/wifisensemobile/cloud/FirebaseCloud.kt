@@ -4,7 +4,16 @@ import android.content.Context
 import com.google.android.gms.tasks.Task
 import com.google.firebase.FirebaseApp
 import com.google.firebase.auth.EmailAuthProvider
+import androidx.credentials.CredentialManager
+import androidx.credentials.CustomCredential
+import androidx.credentials.GetCredentialRequest
+import androidx.credentials.exceptions.GetCredentialCancellationException
+import androidx.credentials.exceptions.GetCredentialException
+import androidx.credentials.exceptions.NoCredentialException
+import com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption
+import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
 import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.auth.GoogleAuthProvider
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.storage.FirebaseStorage
 import com.google.firebase.storage.StorageMetadata
@@ -19,17 +28,21 @@ private suspend fun <T> Task<T>.await(): T = suspendCancellableCoroutine { c ->
     addOnFailureListener { c.resumeWithException(it) }
 }
 
-/** Email + password sign-in (works once "Email/Password" is enabled in the Firebase console; no other setup). */
+/**
+ * Email + password sign-in (works once "Email/Password" is enabled in the Firebase console; no other setup) and Sign in with Google
+ * (needs the Google provider enabled, this app's SHA-1 registered, and google-services.json downloaded after that: docs/CLOUD_SETUP.md).
+ */
 class FirebaseCloud private constructor() : CloudBackend {
     private val auth get() = FirebaseAuth.getInstance()
     private val db get() = FirebaseFirestore.getInstance()
     private val storage get() = FirebaseStorage.getInstance()
 
     override val configured = true
+    override val googleSupported = true
     private val _user = MutableStateFlow<CloudUser?>(null)
     override val user: StateFlow<CloudUser?> = _user
 
-    private fun current() = auth.currentUser?.let { u -> u.email?.let { CloudUser(u.uid, it) } }
+    private fun current() = auth.currentUser?.let { u -> u.email?.let { CloudUser(u.uid, it, u.providerData.any { p -> p.providerId == EmailAuthProvider.PROVIDER_ID }) } }
 
     init {
         _user.value = current()      // available at once, so a background sync does not wait for the listener
@@ -38,6 +51,27 @@ class FirebaseCloud private constructor() : CloudBackend {
 
     override suspend fun signIn(email: String, password: String) { auth.signInWithEmailAndPassword(email, password).await() }
     override suspend fun register(email: String, password: String) { auth.createUserWithEmailAndPassword(email, password).await() }
+    override suspend fun signInWithGoogle(activity: Context) { auth.signInWithCredential(GoogleAuthProvider.getCredential(googleIdToken(activity), null)).await() }
+
+    override suspend fun reauthenticateWithGoogle(activity: Context) {
+        val u = auth.currentUser ?: throw CloudException("Not signed in")
+        u.reauthenticate(GoogleAuthProvider.getCredential(googleIdToken(activity), null)).await()
+    }
+
+    /** Shows the Google account sheet and returns the ID token. Failures become messages for the user. */
+    private suspend fun googleIdToken(activity: Context): String {
+        val res = activity.resources.getIdentifier("default_web_client_id", "string", activity.packageName)       // generated from google-services.json once the Google provider is on
+        val webClientId = if (res != 0) activity.getString(res) else ""
+        if (webClientId.isBlank()) throw CloudException("Google sign-in is not set up in this build. Enable the Google provider in Firebase, add this build's SHA-1, and download google-services.json again (docs/CLOUD_SETUP.md).")
+        val request = GetCredentialRequest.Builder().addCredentialOption(GetSignInWithGoogleOption.Builder(webClientId).build()).build()
+        val cred = try { CredentialManager.create(activity).getCredential(activity, request).credential }
+        catch (e: GetCredentialCancellationException) { throw CloudException("Google sign-in cancelled") }
+        catch (e: NoCredentialException) { throw CloudException("No Google account on this phone. Add one in the phone's Settings, then try again.") }
+        catch (e: GetCredentialException) { throw CloudException("Google sign-in failed: ${e.message?.take(80) ?: e.type}") }
+        if (cred is CustomCredential && cred.type == GoogleIdTokenCredential.TYPE_GOOGLE_ID_TOKEN_CREDENTIAL) return GoogleIdTokenCredential.createFrom(cred.data).idToken
+        throw CloudException("Unexpected answer from Google sign-in")
+    }
+
     override fun signOut() = auth.signOut()
 
     override fun store(): CloudStore? = auth.currentUser?.let { FirebaseStore(it.uid) }
@@ -50,7 +84,7 @@ class FirebaseCloud private constructor() : CloudBackend {
 
     override suspend fun deleteAccountAndData(password: String) {
         val u = auth.currentUser ?: error("Not signed in")
-        u.reauthenticate(EmailAuthProvider.getCredential(u.email.orEmpty(), password)).await()   // account deletion needs a recent sign-in
+        if (u.providerData.any { it.providerId == EmailAuthProvider.PROVIDER_ID }) u.reauthenticate(EmailAuthProvider.getCredential(u.email.orEmpty(), password)).await()   // account deletion needs a recent sign-in (a Google user was just re-checked by the controller)
         FirebaseStore(u.uid).deleteAllMine()
         u.delete().await()
     }

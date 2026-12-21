@@ -132,7 +132,8 @@ fun WifiSenseApp(factory: androidx.lifecycle.ViewModelProvider.Factory, onScan: 
                     val scan by vm.scan.collectAsStateWithLifecycle()
                     val cloud by vm.cloud.state.collectAsStateWithLifecycle()
                     val c = vm.cloud
-                    val actions = remember(c) { CloudActions(c::signIn, c::register, c::signOut, c::createPassphrase, c::unlock, c::setBackup, c::setSync, c::setPhotos, c::setDiagnoses, c::setPeriodic, c::syncNow, c::deleteEverything) }
+                    val activity = androidx.compose.ui.platform.LocalContext.current       // the Google account sheet needs an Activity
+                    val actions = remember(c, activity) { CloudActions(c::signIn, c::register, c::signOut, c::createPassphrase, c::unlock, c::setBackup, c::setSync, c::setPhotos, c::setDiagnoses, c::setPeriodic, c::syncNow, { pw -> c.deleteEverything(pw, activity) }, { c.signInWithGoogle(activity) }) }
                     SettingsScreen(scan.autoScan, vm::setAutoScan, onOpenDrone = { nav.navigate(DRONE_ROUTE) }, cloud = cloud, cloudActions = actions)
                 }
                 composable(DRONE_ROUTE) {

@@ -37,7 +37,7 @@ class CloudScreenshotTest {
         rule.onRoot().captureRoboImage("screenshots/$name-${if (dark) "dark" else "light"}.png")
     }
 
-    private val configured = CloudUiState(configured = true)
+    private val configured = CloudUiState(configured = true, googleSupported = true)
     private val ready = configured.copy(email = "me@example.com", keyState = KeyState.READY, photos = false, lastSync = "21/12/26 03:15: 2 sent, 1 received, 0 deleted")
 
     @Test fun notConfiguredLight() = shot("cloud-not-configured", false) { CloudSection(CloudUiState()) }

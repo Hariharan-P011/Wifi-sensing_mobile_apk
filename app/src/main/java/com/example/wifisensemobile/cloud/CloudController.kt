@@ -17,6 +17,8 @@ enum class KeyState { NONE, NEEDS_CREATE, NEEDS_UNLOCK, READY }
 /** Everything the Settings cloud section shows. Plain data, so screenshot tests can drive it with fakes. */
 data class CloudUiState(
     val configured: Boolean = false,
+    val googleSupported: Boolean = false,
+    val usesPassword: Boolean = true,
     val unavailableText: String = "Cloud not set up in this build",
     val email: String? = null,
     val keyState: KeyState = KeyState.NONE,
@@ -40,7 +42,7 @@ class CloudController(
     private val schedule: (Boolean) -> Unit = {}
 ) {
     private val _state = MutableStateFlow(
-        CloudUiState(configured = backend.configured, unavailableText = backend.unavailableText, backup = prefs.backup, sync = prefs.sync, photos = prefs.photos, diagnoses = prefs.diagnoses, periodic = prefs.periodic, lastSync = prefs.lastSyncText)
+        CloudUiState(configured = backend.configured, googleSupported = backend.googleSupported, unavailableText = backend.unavailableText, backup = prefs.backup, sync = prefs.sync, photos = prefs.photos, diagnoses = prefs.diagnoses, periodic = prefs.periodic, lastSync = prefs.lastSyncText)
     )
     val state: StateFlow<CloudUiState> = _state.asStateFlow()
 
@@ -50,7 +52,7 @@ class CloudController(
 
     private suspend fun onUser(u: CloudUser?) {
         if (u == null) { _state.update { it.copy(email = null, keyState = KeyState.NONE) }; return }
-        _state.update { it.copy(email = u.email) }
+        _state.update { it.copy(email = u.email, usesPassword = u.usesPassword) }
         if (vault.load(u.uid) != null) { _state.update { it.copy(keyState = KeyState.READY) }; return }
         try {
             val has = backend.store()?.getMisc(KEY_NAME) != null
@@ -61,7 +63,7 @@ class CloudController(
     private fun fail(e: Throwable) = _state.update { it.copy(busy = false, message = null, error = friendly(e)) }
 
     private fun friendly(e: Throwable): String = when {
-        e is CloudCryptoException -> e.message ?: "Encryption problem"
+        e is CloudCryptoException || e is CloudException -> e.message ?: "Encryption problem"
         e.message?.contains("password", true) == true || e.message?.contains("credential", true) == true -> "Wrong email or password"
         e.message?.contains("network", true) == true -> "No connection. Try again later."
         else -> e.message?.take(120) ?: "Something went wrong"
@@ -76,6 +78,7 @@ class CloudController(
     }
 
     fun signIn(email: String, password: String) = run("Signing in...") { backend.signIn(email.trim(), password); _state.update { it.copy(message = null) } }
+    fun signInWithGoogle(activity: android.content.Context) = run("Signing in with Google...") { backend.signInWithGoogle(activity); _state.update { it.copy(message = null) } }
     fun register(email: String, password: String) = run("Creating account...") { backend.register(email.trim(), password); _state.update { it.copy(message = null) } }
 
     fun signOut() {
@@ -140,10 +143,11 @@ class CloudController(
         return link.toUrl()
     }
 
-    /** Deletes Storage + Firestore data, then the auth user. [password] is re-checked by the backend. */
-    fun deleteEverything(password: String) {
+    /** Deletes Storage + Firestore data, then the auth user. [password] is re-checked by the backend; a Google account confirms with the Google sheet instead ([activity]). */
+    fun deleteEverything(password: String, activity: android.content.Context? = null) {
         val u = backend.user.value ?: return
         run("Deleting cloud data...") {
+            if (!u.usesPassword) backend.reauthenticateWithGoogle(activity ?: throw CloudException("Open Settings to confirm with Google"))
             backend.deleteAccountAndData(password)
             vault.clear(u.uid); schedule(false); prefs.periodic = false; prefs.lastSyncText = null; prefs.lastSyncAt = 0
             _state.update { it.copy(email = null, keyState = KeyState.NONE, periodic = false, lastSync = null, message = "Cloud data and account deleted") }
