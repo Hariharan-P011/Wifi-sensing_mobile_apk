@@ -36,7 +36,7 @@ object Recommendations {
     const val MIN_GAIN_PCT = 5
     private const val BAND_DBM = -70.0
 
-    private fun cellsOf(plan: Plan): List<Point2> {
+    internal fun cellsOf(plan: Plan): List<Point2> {
         val b = plan.bounds() ?: return emptyList()
         val out = ArrayList<Point2>()
         var y = EVAL_M / 2
