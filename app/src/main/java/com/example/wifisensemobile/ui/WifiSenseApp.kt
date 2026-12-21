@@ -85,7 +85,7 @@ fun WifiSenseApp(factory: androidx.lifecycle.ViewModelProvider.Factory, onScan: 
         }
     ) { padding ->
         Surface(Modifier.fillMaxSize().padding(padding), color = MaterialTheme.colorScheme.background) {
-            NavHost(nav, startDestination = Destination.Networks.route) {
+            NavHost(nav, startDestination = Destination.Diagnose.route) {
                 composable(Destination.Diagnose.route) {
                     val vm: DiagnoseViewModel = viewModel(factory = factory)
                     val state by vm.state.collectAsStateWithLifecycle()
