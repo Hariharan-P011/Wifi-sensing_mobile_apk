@@ -42,6 +42,9 @@ object Glossary {
         GlossaryEntry("backhaul", "The link that carries a mesh unit's or extender's traffic back to the router; a weak backhaul slows everything behind it."),
         GlossaryEntry("DFS", "Some 5 GHz channels must give way to weather radar, so a router may switch channels on its own when it hears it."),
         GlossaryEntry("drone watch", "An experimental check that looks for Wi-Fi links that behave like a drone's controller link."),
+        GlossaryEntry("round trip", "How long a message takes to reach your router and come back, in milliseconds; under 10 is healthy."),
+        GlossaryEntry("packet loss", "Data that never arrives; even a few percent makes calls and games stutter."),
+        GlossaryEntry("jitter", "How much the delay jumps around from one moment to the next; high jitter breaks video calls."),
         GlossaryEntry("survey", "One saved walk through your space that records signal at many spots.")
     )
 

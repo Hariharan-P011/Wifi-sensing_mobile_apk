@@ -35,7 +35,8 @@ class MainActivity : ComponentActivity() {
             WifiSenseTheme { WifiSenseApp(factory, onScan = ::requestScan, sharedLink = sharedLink, onCloseShared = { sharedLink = null }) }
         }
         container.exports.purgeOld()          // report files in the cache expire after 24 h
-        if (!scans.hasPermission()) permissionLauncher.launch(WifiScanner.permissionsToRequest())
+        // First run: the Diagnose welcome card explains why Location is needed and asks itself; later launches ask here as before.
+        if (!scans.hasPermission() && container.uiSettings.introSeen.value) permissionLauncher.launch(WifiScanner.permissionsToRequest())
     }
 
     override fun onNewIntent(intent: android.content.Intent) {

@@ -46,7 +46,7 @@ class P5ScreenshotTest {
 
     @Composable private fun Results(vm: MapViewModel) {
         val state by vm.survey.collectAsState()
-        HeatmapScreen(vm, ScanUiState(), state, emptyList()) {}
+        WithUiMode(com.example.wifisensemobile.mode.UiMode.ADVANCED) { HeatmapScreen(vm, ScanUiState(), state, emptyList()) {} }      // the layers are an Advanced feature
     }
 
     @Test fun layerUncertaintyLight() = layerUncertainty(false)
@@ -61,7 +61,7 @@ class P5ScreenshotTest {
 
     @Test fun recommendationsLight() = recommendations(false)
     @Test fun recommendationsDark() = recommendations(true)
-    private fun recommendations(dark: Boolean) { val s = P5Fixture.viewModel().survey.value; shot("recommendations", dark) { RecommendationsPanel(s) } }
+    private fun recommendations(dark: Boolean) { val s = P5Fixture.viewModel().survey.value; shot("recommendations", dark) { WithUiMode(com.example.wifisensemobile.mode.UiMode.ADVANCED) { ResultCard(s, s.room!!) } } }
 
     @Test fun exportPanelLight() = exportPanel(false)
     @Test fun exportPanelDark() = exportPanel(true)

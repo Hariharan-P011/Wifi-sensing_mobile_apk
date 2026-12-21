@@ -70,11 +70,11 @@ object Diagnosis {
         val rssi = link.rssi
 
         when {
-            rssi <= VERY_WEAK_DBM -> out += Finding(3, "Very weak signal ($rssi dBm)", "You are far from the access point or there are thick walls or floors between you and it.",
-                "Move closer to the router, or add an access point or mesh node nearer this spot.")
-            rssi <= WEAK_DBM -> out += Finding(2, "Weak signal ($rssi dBm)", "Distance and walls are eating the signal, so speeds drop and calls may stutter.",
-                "Move closer, open a door, or add an access point nearer this spot.")
-            rssi < -67 -> out += Finding(1, "Fair signal ($rssi dBm)", "Good enough for browsing, borderline for video calls.", "Move a little closer if calls stutter.")
+            rssi <= VERY_WEAK_DBM -> out += Finding(3, "Very weak signal", "You are far from the router or there are thick walls or floors between you and it.",
+                "Move closer to the router, or add an extender or mesh unit nearer this spot.")
+            rssi <= WEAK_DBM -> out += Finding(2, "Weak signal", "Distance and walls are eating the signal, so speeds drop and calls may stutter.",
+                "Move closer, open a door, or add an extender or mesh unit nearer this spot.")
+            rssi < -67 -> out += Finding(1, "Fair signal", "Good enough for browsing, borderline for video calls.", "Move a little closer if calls stutter.")
         }
 
         // Channel load around the connected AP, ignoring that AP itself.
@@ -83,8 +83,8 @@ object Diagnosis {
             val here = list.firstOrNull { it.channel == link.channel }
             val rec = CongestionAnalyzer.recommend(list, link.channel)
             if (here != null && rec != null && here.score >= 50 && here.score - rec.best.score >= 10) {
-                out += Finding(if (here.score >= 75) 3 else 2, "Busy channel (${link.channel}, ${here.score}/100)",
-                    "${here.overlappingAps} other access point(s) share or overlap this channel, so everyone waits for the air.",
+                out += Finding(if (here.score >= 75) 3 else 2, "Busy channel (${link.channel})",
+                    "${com.example.wifisensemobile.text.plural(here.overlappingAps, "other network")} nearby share or overlap this channel, so everyone waits for the air.",
                     "Set the router to channel ${rec.best.channel} on ${link.band.label} (${rec.best.score}/100). It is a setting in the router's admin page.")
             }
         }
@@ -94,17 +94,17 @@ object Diagnosis {
         var bandFlagged: WifiNetwork? = null
         if (link.band == Band.GHZ_2_4 && fiveHere != null && fiveHere.rssi >= -70) {
             bandFlagged = fiveHere
-            out += Finding(2, "Connected to the 2.4 GHz band while 5 GHz is strong here (${fiveHere.rssi} dBm)",
+            out += Finding(2, "Connected to the 2.4 GHz band while 5 GHz is strong here",
                 "2.4 GHz is slower and more crowded; the phone stayed on it because it was joined first.",
                 "Switch off Wi-Fi and on again, or give the 5 GHz band its own network name and join that. A router with band steering can do it for you.")
         }
         val stronger = sameSsid.filter { it.rssi >= rssi + STICKY_DB && it !== bandFlagged }.maxByOrNull { it.rssi }
-        if (stronger != null) out += Finding(2, "Sticky roaming: another access point of \"${link.ssid}\" is ${stronger.rssi - rssi} dB stronger",
-            "Phones hold on to the first access point until it is almost unusable instead of moving to a closer one.",
-            "Turn Wi-Fi off and on to reconnect to the closest one. On the router, enable roaming help (802.11k/v/r) or lower the far access point's power.")
+        if (stronger != null) out += Finding(2, "Sticky roaming: another router or mesh unit of \"${link.ssid}\" is much stronger here",
+            "Phones hold on to the first router or mesh unit until it is almost unusable instead of moving to a closer one.",
+            "Turn Wi-Fi off and on to reconnect to the closest one. On the router, enable roaming help (802.11k/v/r) or lower the far unit's power.")
 
         link.linkMbps?.let { mbps ->
-            if (mbps in 1..24) out += Finding(2, "Low link speed ($mbps Mbps)",
+            if (mbps in 1..24) out += Finding(2, "Low link speed",
                 "The radio link has fallen back to a slow rate: ${if (link.band == Band.GHZ_2_4) "2.4 GHz at low signal, or an old device/router" else "weak signal or interference"}.",
                 "Improve the signal first; if it stays low next to the router, check the router's Wi-Fi mode (allow Wi-Fi 5/6) and channel width.")
         }
@@ -114,14 +114,14 @@ object Diagnosis {
                 gateway.received == 0 -> out += Finding(3, "The router does not answer", "Nothing came back from the router in ${gateway.sent} tries (${gateway.method}).",
                     "Move closer and retry. If it persists, restart the router; some routers also ignore ping, so the result may be a false alarm.")
                 gateway.lossPct >= 10 -> out += Finding(3, "Lost ${"%.0f".format(gateway.lossPct)}% of packets to the router", "Radio interference or a weak link is dropping packets, which looks like random stalls.",
-                    "Move closer, change channel, or move away from microwaves and other busy access points.")
+                    "Move closer, change channel, or move away from microwaves and other busy routers.")
                 gateway.lossPct >= 2 -> out += Finding(2, "Some packet loss to the router (${"%.0f".format(gateway.lossPct)}%)", "A few packets are lost over the air, enough to hurt calls and games.",
                     "Improve the signal or switch to a quieter channel.")
             }
             if (gateway.received > 0) {
-                if (gateway.avgMs >= 100) out += Finding(3, "Very slow answers from the router (${"%.0f".format(gateway.avgMs)} ms)", "The wireless hop alone takes this long: a bad link or a router under load.", "Move closer, reduce what else is using the network, or restart the router.")
-                else if (gateway.avgMs >= 30) out += Finding(2, "Slow answers from the router (${"%.0f".format(gateway.avgMs)} ms)", "A healthy Wi-Fi hop answers in under 10 ms. Interference, a weak link or a busy router adds delay.", "Improve the signal or channel; check for devices hogging bandwidth.")
-                if (gateway.jitterMs >= 20) out += Finding(2, "Unsteady connection (jitter ${"%.0f".format(gateway.jitterMs)} ms)", "Response times jump around, which breaks video calls and games even when the average is fine.", "Reduce interference (change channel) or move closer to the router.")
+                if (gateway.avgMs >= 100) out += Finding(3, "Very slow answers from the router", "The wireless hop alone takes this long: a bad link or a router under load.", "Move closer, reduce what else is using the network, or restart the router.")
+                else if (gateway.avgMs >= 30) out += Finding(2, "Slow answers from the router", "A healthy Wi-Fi hop answers in under 10 ms. Interference, a weak link or a busy router adds delay.", "Improve the signal or channel; check for devices hogging bandwidth.")
+                if (gateway.jitterMs >= 20) out += Finding(2, "Unsteady connection", "Response times jump around, which breaks video calls and games even when the average is fine.", "Reduce interference (change channel) or move closer to the router.")
             }
         } else out += Finding(1, "Router test did not run", "The phone would not let the app ping or connect to the router.", "The other checks still apply.")
 

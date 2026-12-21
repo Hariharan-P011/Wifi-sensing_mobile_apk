@@ -19,8 +19,8 @@ data class Coverage(val pctAbove67: Int, val meanRssi: Double)
 /** [best] equals the current position when nothing on the grid does better. */
 data class PlacementAdvice(val current: Coverage, val best: Point2, val bestCoverage: Coverage, val moved: Boolean) {
     val gainPct: Int get() = bestCoverage.pctAbove67 - current.pctAbove67
-    val message: String get() = if (!moved) "No change needed: moving the access point would not help noticeably (${current.pctAbove67}% of the area at -67 dBm or better)."
-    else "Move the access point to about (${"%.1f".format(best.x)}, ${"%.1f".format(best.y)}) m: predicted ${bestCoverage.pctAbove67}% of the area at -67 dBm or better, up from ${current.pctAbove67}%."
+    val message: String get() = if (!moved) "No change needed: moving the router would not help noticeably (${current.pctAbove67}% of the area has a good signal)."
+    else "Move the router to about (${"%.1f".format(best.x)}, ${"%.1f".format(best.y)}) m: predicted ${bestCoverage.pctAbove67}% of the area with a good signal, up from ${current.pctAbove67}%."
 }
 
 data class BandAdvice(val pct24: Int, val pct5: Int, val message: String)
@@ -105,8 +105,8 @@ object Recommendations {
         if (kotlin.math.abs(p24 - p5) < BAND_GAP_PCT) return null
         val wall = fit?.walls?.filter { it.hasData }?.maxByOrNull { it.loss }?.takeIf { it.loss >= 6.0 }
         val why = wall?.let { " The ${it.wall.material.label.lowercase()} wall costs about ${Math.round(it.loss)} dB, and 5 GHz loses more than 2.4 GHz through walls." }.orEmpty()
-        val msg = if (p5 < p24) "5 GHz reaches ${p5}% of the area at -70 dBm or better, 2.4 GHz reaches ${p24}%. Use 2.4 GHz in the far part of the plan, or add a 5 GHz access point there.$why"
-        else "2.4 GHz reaches ${p24}% of the area at -70 dBm or better, 5 GHz reaches ${p5}%. Prefer 5 GHz where it is strong: it is usually faster and less crowded."
+        val msg = if (p5 < p24) "5 GHz gives a usable signal on ${p5}% of the area, 2.4 GHz on ${p24}%. Use 2.4 GHz in the far part of the plan, or add a 5 GHz extender there.$why"
+        else "2.4 GHz gives a usable signal on ${p24}% of the area, 5 GHz on ${p5}%. Prefer 5 GHz where it is strong: it is usually faster and less crowded."
         return BandAdvice(p24, p5, msg)
     }
 

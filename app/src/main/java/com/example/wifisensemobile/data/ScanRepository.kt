@@ -49,7 +49,7 @@ import kotlin.math.roundToInt
 data class ScanUiState(
     val networks: List<WifiNetwork> = emptyList(),
     val smoothedRssi: Map<String, Double> = emptyMap(),
-    val status: String = "Tap Scan to discover nearby Wi-Fi access points.",
+    val status: String = "Tap Scan to discover nearby Wi-Fi networks.",
     val lastUpdated: String = "Not scanned yet",
     val myHotspotBssid: String? = null,
     val congestion: Map<Band, List<ChannelCongestion>> = emptyMap(),

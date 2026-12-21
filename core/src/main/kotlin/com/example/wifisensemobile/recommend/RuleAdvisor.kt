@@ -43,7 +43,7 @@ class RuleAdvisor : Advisor {
             if (p != null && p.moved) {
                 val after = g.signalFrom(p.best)
                 moveFixes = g.weakShare(after) <= WEAK_OK
-                out += Action(ActionKind.MOVE_ROUTER, "Move the router to about ${xy(p.best)}", "Simulated with your readings: ${p.bestCoverage.pctAbove67}% of the area would be at -67 dBm or better, up from ${p.current.pctAbove67}%.",
+                out += Action(ActionKind.MOVE_ROUTER, "Move the router to about ${xy(p.best)}", "Simulated with your readings: ${p.bestCoverage.pctAbove67}% of the area would have a good signal, up from ${p.current.pctAbove67}%.",
                     g.effect(after), p.best, if (facts.routerMovable == null) "Only if you can move the router." else null)
             }
         }
@@ -64,7 +64,7 @@ class RuleAdvisor : Advisor {
                 }
                 return bp?.let { it to bArr!! }
             }
-            val ext = best(true)?.let { (p, arr) -> Action(ActionKind.ADD_EXTENDER, "Add an extender near ${xy(p)}${g.inRoom(p)}", "It sits where it still hears the router well (-65 dBm or better) and lifts the weak area behind it. ${g.gainText(arr)}",
+            val ext = best(true)?.let { (p, arr) -> Action(ActionKind.ADD_EXTENDER, "Add an extender near ${xy(p)}${g.inRoom(p)}", "It sits where it still hears the router well and lifts the weak area behind it. ${g.gainText(arr)}",
                 g.effect(arr), p, "Check the extender's own signal first. An extender on the same band roughly halves the speed of devices that use it, so use it for reach, not for speed.") }
             val mesh = if (facts.cablePossible == false) null else best(false)?.let { (p, arr) -> Action(ActionKind.ADD_WIRED_MESH, "Add a wired mesh unit near ${xy(p)}${g.inRoom(p)}", "A mesh unit joined by a network cable can go where the router's signal is too weak for an extender. ${g.gainText(arr)}",
                 g.effect(arr), p, if (facts.cablePossible == null) "Only if you can run a network cable there. A wired unit keeps full speed." else "A wired unit keeps full speed.") }

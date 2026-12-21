@@ -182,7 +182,7 @@ fun RoomCanvas(
             drawCircle(Color.Black, 15f, h)
             drawCircle(Color.White, 11f, h)
             drawCircle(amber, 6f, h)
-            drawText(measurer, "Hotspot", Offset((h.x + 16f).coerceAtMost(size.width - 60f), h.y - 8f), label)
+            drawText(measurer, "Router", Offset((h.x + 16f).coerceAtMost(size.width - 60f), h.y - 8f), label)
         }
     }
 }

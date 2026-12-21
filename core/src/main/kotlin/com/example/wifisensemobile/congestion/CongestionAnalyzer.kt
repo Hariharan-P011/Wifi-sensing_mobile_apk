@@ -116,8 +116,8 @@ object CongestionAnalyzer {
     }
 
     /**
-     * Pick the quietest channel for the user's own hotspot.
-     * [currentChannel] is the channel the hotspot is on now, if known.
+     * Pick the quietest channel for the user's own router.
+     * [currentChannel] is the channel the router is on now, if known.
      */
     fun recommend(
         congestion: List<ChannelCongestion>,
@@ -131,14 +131,14 @@ object CongestionAnalyzer {
         val current = congestion.firstOrNull { it.channel == currentChannel }
         val message = when {
             current == null ->
-                "Set your hotspot to channel ${best.channel} (${best.level.label.lowercase()} congestion, " +
-                    "${best.overlappingAps} overlapping AP${if (best.overlappingAps == 1) "" else "s"})."
+                "Set your router to channel ${best.channel} (${best.level.label.lowercase()} congestion, " +
+                    "${com.example.wifisensemobile.text.plural(best.overlappingAps, "overlapping network")})."
             current.channel == best.channel ->
-                "Your hotspot is already on the quietest channel (${best.channel})."
+                "Your router is already on the quietest channel (${best.channel})."
             current.score - best.score < 10 ->
                 "Channel ${current.channel} is about as quiet as it gets; moving to ${best.channel} would barely help."
             else ->
-                "Move your hotspot from channel ${current.channel} (${current.score}/100) " +
+                "Move your router from channel ${current.channel} (${current.score}/100) " +
                     "to channel ${best.channel} (${best.score}/100)."
         }
         return ChannelRecommendation(band, best, current, message)

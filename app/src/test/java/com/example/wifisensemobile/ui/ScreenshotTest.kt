@@ -31,6 +31,7 @@ import com.example.wifisensemobile.viewmodel.DiagnoseResult
 import com.example.wifisensemobile.viewmodel.DiagnoseUiState
 import com.example.wifisensemobile.viewmodel.HistoryItem
 import com.example.wifisensemobile.heatmap.Point2
+import com.example.wifisensemobile.mode.UiMode
 import com.example.wifisensemobile.heatmap.Room as RoomSize
 import com.example.wifisensemobile.heatmap.ApReading
 import com.example.wifisensemobile.heatmap.FittedWall
@@ -124,6 +125,19 @@ class ScreenshotTest {
     @Test fun diagnoseLight() = shot("diagnose", false) { DiagnoseScreen(DiagnoseUiState(label = "kitchen", result = diagResult), diagHistory, {}, {}, {}) }
     @Test fun diagnoseDark() = shot("diagnose", true) { DiagnoseScreen(DiagnoseUiState(label = "kitchen", result = diagResult), diagHistory, {}, {}, {}) }
 
+    @Test fun diagnoseAdvancedLight() = shot("diagnose-advanced", false) { WithUiMode(UiMode.ADVANCED) { DiagnoseScreen(DiagnoseUiState(label = "kitchen", result = diagResult), diagHistory, {}, {}, {}) } }
+    @Test fun diagnoseFirstRunLight() = shot("diagnose-first-run", false) { DiagnoseScreen(DiagnoseUiState(), emptyList(), {}, {}, {}, introSeen = false) }
+    @Test fun diagnoseFirstRunDark() = shot("diagnose-first-run", true) { DiagnoseScreen(DiagnoseUiState(), emptyList(), {}, {}, {}, introSeen = false) }
+
+    // Two places compared: Office has two checks (newest weak), Living room one (good); the Office checks are open.
+    private val placeHistory = listOf(
+        HistoryItem(4, 1_700_000_300_000, "Office", "HomeNet", "Weak signal", listOf(Finding(2, "Weak signal", "", "")), -76.0),
+        HistoryItem(3, 1_700_000_200_000, "living room", "HomeNet", "No Wi-Fi problem found at this spot", listOf(Finding(0, "No Wi-Fi problem found at this spot", "", "")), -55.0),
+        HistoryItem(2, 1_700_000_100_000, "office", "HomeNet", "Fair signal", listOf(Finding(1, "Fair signal", "", "")), -66.0)
+    )
+    @Test fun diagnosePlacesLight() = shot("diagnose-places", false) { DiagnoseScreen(DiagnoseUiState(), placeHistory, {}, {}, {}, openPlaces = setOf("Office")) }
+    @Test fun diagnosePlacesDark() = shot("diagnose-places", true) { DiagnoseScreen(DiagnoseUiState(), placeHistory, {}, {}, {}, openPlaces = setOf("Office")) }
+
     @Test fun networksLight() = shot("networks", false) { NetworksScreen(scan, {}, {}, {}) }
     @Test fun networksDark() = shot("networks", true) { NetworksScreen(scan, {}, {}, {}) }
 
@@ -136,8 +150,10 @@ class ScreenshotTest {
     // The Results step (map, layers, summary), the best-AP layer, and the other guided steps.
     @Test fun mapLight() { val vm = mapViewModel(results = true); shot("map", false) { MapContent(vm) } }
     @Test fun mapDark() { val vm = mapViewModel(results = true); shot("map", true) { MapContent(vm) } }
-    @Test fun mapBestApLight() { val vm = mapViewModel(results = true); vm.selectLayer(LAYER_BEST); shot("map-best", false) { MapContent(vm) } }
-    @Test fun mapBestApDark() { val vm = mapViewModel(results = true); vm.selectLayer(LAYER_BEST); shot("map-best", true) { MapContent(vm) } }
+    @Test fun mapAdvancedLight() { val vm = mapViewModel(results = true); shot("map-advanced", false) { WithUiMode(UiMode.ADVANCED) { MapContent(vm) } } }
+    @Test fun mapAdvancedDark() { val vm = mapViewModel(results = true); shot("map-advanced", true) { WithUiMode(UiMode.ADVANCED) { MapContent(vm) } } }
+    @Test fun mapBestApLight() { val vm = mapViewModel(results = true); vm.selectLayer(LAYER_BEST); shot("map-best", false) { WithUiMode(UiMode.ADVANCED) { MapContent(vm) } } }
+    @Test fun mapBestApDark() { val vm = mapViewModel(results = true); vm.selectLayer(LAYER_BEST); shot("map-best", true) { WithUiMode(UiMode.ADVANCED) { MapContent(vm) } } }
     @Test fun stepMeasureLight() { val vm = mapViewModel(); shot("step-measure", false) { MapContent(vm) } }
     @Test fun stepMeasureDark() { val vm = mapViewModel(); shot("step-measure", true) { MapContent(vm) } }
     @Test fun stepPlanLight() { val vm = planViewModel(); shot("step-plan", false) { MapContent(vm) } }

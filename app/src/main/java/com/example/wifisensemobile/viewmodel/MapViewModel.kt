@@ -455,7 +455,7 @@ class MapViewModel(
             val rssi = scans.readHotspotRssi(s.hotspotBssid)
             if (rssi == null) {
                 _survey.update { it.copy(measuring = false,
-                    message = "Could not see ${s.hotspotSsid.ifBlank { "the hotspot" }} from here. Is it on, and is Location enabled?") }
+                    message = "Could not see ${s.hotspotSsid.ifBlank { "the router" }} from here. Is it on, and is Location enabled?") }
                 return@launch
             }
             val p = rssi.point.copy(x = pos.x, y = pos.y, z = z)
@@ -532,7 +532,7 @@ class MapViewModel(
                 viewModelScope.launch {
                     val rssi = scans.readHotspotRssi(s.hotspotBssid)
                     if (rssi == null) {
-                        _survey.update { it.copy(measuring = false, message = "Could not see ${s.hotspotSsid.ifBlank { "the hotspot" }} from here.") }
+                        _survey.update { it.copy(measuring = false, message = "Could not see ${s.hotspotSsid.ifBlank { "the router" }} from here.") }
                         return@launch
                     }
                     if (walk === w) w.addReading(e.timeMs, rssi.point)
@@ -557,7 +557,7 @@ class MapViewModel(
         if (!arAvailable) return
         arLatest = null; arPrev = null; arAlign = null; arStill.reset()
         _survey.update { it.copy(arUi = ArUiState(ArStage.AT_HOTSPOT),
-            message = "Stand at the hotspot, holding the phone as you will for the survey, then tap I'm at the hotspot.") }
+            message = "Stand at the router, holding the phone as you will for the survey, then tap I'm at the router.") }
     }
 
     fun stopAr() {

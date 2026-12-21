@@ -43,7 +43,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.wifisensemobile.congestion.ChannelCongestion
-import com.example.wifisensemobile.heatmap.signalBand
+import com.example.wifisensemobile.heatmap.SignalQuality
 import com.example.wifisensemobile.model.Band
 import com.example.wifisensemobile.model.WifiNetwork
 import com.example.wifisensemobile.data.ScanUiState
@@ -62,7 +62,7 @@ fun NetworksScreen(
     LazyColumn(
         Modifier.fillMaxSize(), contentPadding = ScreenPadding, verticalArrangement = ScreenGap
     ) {
-        item { ScreenTitle("Networks", "Nearby hotspots, channel congestion and the best channel to use.") }
+        item { ScreenTitle("Networks", "Networks nearby, channel congestion and the best channel to use.") }
         item {
             Panel {
                 Button(onClick = onScan, modifier = Modifier.fillMaxWidth()) { Text("Scan nearby Wi-Fi") }
@@ -74,7 +74,7 @@ fun NetworksScreen(
                     Switch(checked = state.autoScan, onCheckedChange = onAutoScan)
                 }
                 Text(state.status, style = MaterialTheme.typography.bodySmall)
-                Hint("Last update: ${state.lastUpdated} • ${plural(state.networks.size, "access point")}")
+                Hint("Last update: ${state.lastUpdated} • ${plural(state.networks.size, "network")}")
             }
         }
         item {
@@ -84,7 +84,7 @@ fun NetworksScreen(
             }
         }
         item {
-            Panel("Recommended channel for your hotspot") {
+            Panel("Recommended channel for your router") {
                 if (rec == null) {
                     Text("Scan first to get a recommendation.")
                 } else {
@@ -92,21 +92,21 @@ fun NetworksScreen(
                         Text("Ch ${rec.best.channel}", fontSize = 32.sp, fontWeight = FontWeight.Bold, color = Teal)
                         Column {
                             Text("${rec.best.level.label} congestion", color = levelColor(rec.best.level), fontWeight = FontWeight.SemiBold)
-                            Hint("${rec.best.score}/100 • ${plural(rec.best.overlappingAps, "overlapping AP")}")
+                            Hint("${rec.best.score}/100 • ${plural(rec.best.overlappingAps, "overlapping network")}")
                         }
                     }
                     Text(rec.message)
                 }
                 val mine = state.myHotspot
-                if (mine == null) Hint("Tip: tap \"This is my hotspot\" on one network below. It is then left out of the congestion maths so the advice is about everyone else.")
-                else Hint("Your hotspot: ${mine.displayName} (ch ${mine.channel}). Excluded from the congestion maths.")
+                if (mine == null) Hint("Tip: tap \"This is my router\" on one network below. It is then left out of the congestion maths so the advice is about everyone else.")
+                else Hint("Your router: ${mine.displayName} (ch ${mine.channel}). Excluded from the congestion maths.")
             }
         }
         item {
             Panel("Channel congestion • ${band.label}") {
                 ChannelChart(congestion, rec?.best?.channel, state.myHotspot?.takeIf { it.band == band }?.channel)
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Box(Modifier.weight(1f)) { Hint("Bar = how much nearby APs overlap the channel, weighted by their signal. Green = quiet. It is an overlap estimate, not measured airtime.") }
+                    Box(Modifier.weight(1f)) { Hint("Bar = how much nearby networks overlap the channel, weighted by their signal. Green = quiet. It is an overlap estimate, not measured airtime.") }
                     Explain("congestion")
                 }
             }
@@ -119,7 +119,7 @@ fun NetworksScreen(
                             Text("${i + 1}. ${r.network.displayName}", fontWeight = FontWeight.SemiBold)
                             Text("${r.total}/100", color = Teal)
                         }
-                        Hint("Ch ${r.network.channel} • ${r.network.band.label} • ${r.network.rssi} dBm (signal ${r.signalScore}, channel quietness ${r.channelScore})")
+                        Hint("Ch ${r.network.channel} • ${r.network.band.label} • ${SignalQuality.of(r.network.rssi).label}" + if (showsAt(UiMode.ADVANCED)) " (${r.network.rssi} dBm; signal ${r.signalScore}, channel quietness ${r.channelScore})" else "")
                     }
                 }
             }
@@ -133,11 +133,11 @@ fun NetworksScreen(
                 if (weak > 0) Text("${plural(weak, "network")} with outdated security (WEP, WPA1 or TKIP only).")
                 if (wps > 0) Text("${plural(wps, "network")} advertising WPS.")
                 if (look > 0) Text("${plural(look, "look-alike")} of the network you are connected to.", color = Amber)
-                if (state.movingAps.isNotEmpty()) Text("${plural(state.movingAps.size, "access point")} look${if (state.movingAps.size == 1) "s" else ""} moving or temporary.")
+                if (state.movingAps.isNotEmpty()) Text("${plural(state.movingAps.size, "network")} look${if (state.movingAps.size == 1) "s" else ""} moving or temporary.")
                 Hint("Hints only, from what each network advertises. Nothing is probed or connected to. Repeaters, guest networks and phone hotspots trigger some of them legitimately.")
             }
         }
-        item { SectionHeader("Nearby hotspots (${state.networks.size})") }
+        item { SectionHeader("Networks nearby (${state.networks.size})") }
         if (state.networks.isEmpty()) item { Hint("No results yet. Enable Wi-Fi and Location, grant permission, then scan.") }
         items(state.networks, key = { "${it.bssid}_${it.frequencyMhz}" }) { n ->
             NetworkCard(n, state, onMyHotspot)
@@ -152,9 +152,9 @@ private fun NetworkCard(n: WifiNetwork, state: ScanUiState, onMyHotspot: (String
     Panel {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
             Text(n.displayName, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
-            Text("${n.rssi} dBm", color = Teal, fontWeight = FontWeight.SemiBold)
+            SignalValue(n.rssi)
         }
-        Text("Channel ${n.channel} • ${n.band.label} • ${n.channelWidthMhz} MHz • ${signalBand(n.rssi)}")
+        Text("Channel ${n.channel} • ${n.band.label}" + if (showsAt(UiMode.ADVANCED)) " • ${n.channelWidthMhz} MHz" else "")
         if (level != null) Text("Channel congestion: ${level.level.label} (${level.score}/100)", color = levelColor(level.level), style = MaterialTheme.typography.bodySmall)
         ShowAt(UiMode.ADVANCED) {
             state.vendors[n.bssid.lowercase()]?.let { Hint("Vendor: $it") }
@@ -163,12 +163,12 @@ private fun NetworkCard(n: WifiNetwork, state: ScanUiState, onMyHotspot: (String
                 Explain("BSSID")
             }
         }
-        state.movingAps[n.bssid.lowercase()]?.let { Text("Possibly a moving or temporary access point: ${it.joinToString("; ").lowercase()}.", style = MaterialTheme.typography.bodySmall, color = Amber) }
+        state.movingAps[n.bssid.lowercase()]?.let { Text("Possibly a moving or temporary network: ${it.joinToString("; ").lowercase()}.", style = MaterialTheme.typography.bodySmall, color = Amber) }
         state.securityHints[n.bssid.lowercase()]?.forEach { Text("Hint: ${it.text}", style = MaterialTheme.typography.bodySmall, color = if (it.severity >= 2) Danger else Amber) }
         ShowAt(UiMode.ADVANCED) { Hint(n.capabilities) }
         val sel = Modifier.semantics { selected = mine; stateDescription = if (mine) "Selected" else "Not selected" }
-        if (mine) Button(onClick = { onMyHotspot(null) }, modifier = sel) { Icon(Icons.Filled.Check, null, Modifier.size(18.dp)); Spacer(Modifier.width(Dimens.s)); Text("This is my hotspot") }
-        else OutlinedButton(onClick = { onMyHotspot(n.bssid) }, modifier = sel) { Text("This is my hotspot") }
+        if (mine) Button(onClick = { onMyHotspot(null) }, modifier = sel) { Icon(Icons.Filled.Check, null, Modifier.size(18.dp)); Spacer(Modifier.width(Dimens.s)); Text("This is my router") }
+        else OutlinedButton(onClick = { onMyHotspot(n.bssid) }, modifier = sel) { Text("This is my router") }
     }
 }
 

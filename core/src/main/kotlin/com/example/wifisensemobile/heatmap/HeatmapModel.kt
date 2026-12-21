@@ -158,10 +158,10 @@ object HeatmapModel {
             CoverageVerdict.EXCELLENT -> "The whole room is comfortably covered."
             CoverageVerdict.GOOD -> "Most of the room is fine. The weak corner near " +
                 "(${"%.1f".format(weakAt.x)}, ${"%.1f".format(weakAt.y)}) m may drop video calls."
-            CoverageVerdict.PATCHY -> "Coverage is uneven. Move the hotspot toward the centre of the room " +
+            CoverageVerdict.PATCHY -> "Coverage is uneven. Move the router toward the centre of the room " +
                 "or away from the wall nearest the weak area."
-            CoverageVerdict.POOR -> "Most of the room is weak. Move the hotspot closer to where people " +
-                "work, or add an access point / repeater."
+            CoverageVerdict.POOR -> "Most of the room is weak. Move the router closer to where people " +
+                "work, or add an extender."
         }
         return CoverageSummary(sum / n, weakest, weakAt, strongest, pct(a67), p70, pct(a80), verdict, advice)
     }

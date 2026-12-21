@@ -23,11 +23,11 @@ class DiagnosisTest {
 
     @Test fun weakSignalIsRankedFirstWithAFix() {
         val f = Diagnosis.analyze(link(-78, 2437, 24), listOf(net("Home", "aa:00:00:00:00:01", -78, 2437)), good, false)
-        assertEquals("Weak signal (-78 dBm)", f.first { it.severity == 2 }.title)
+        assertEquals("Weak signal", f.first { it.severity == 2 }.title)
         assertEquals(3, f.first().severity)                                   // no internet outranks everything
         assertTrue(f.map { it.severity }.zipWithNext().all { (a, b) -> a >= b })
         assertTrue(f.any { it.title.startsWith("Low link speed") })
-        assertTrue(f.first { it.title.startsWith("Weak signal") }.fix.contains("add an access point"))
+        assertTrue(f.first { it.title.startsWith("Weak signal") }.fix.contains("add an extender"))
     }
 
     @Test fun busyChannelNamesTheQuietOne() {

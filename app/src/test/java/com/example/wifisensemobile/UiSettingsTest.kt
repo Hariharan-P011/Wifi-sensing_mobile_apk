@@ -20,6 +20,13 @@ class UiSettingsTest {
         assertEquals(UiMode.EXPERT, UiSettings(prefs).mode.value)         // a new instance = a new launch
     }
 
+    @Test fun theWelcomeCardShowsUntilDismissedAndStaysDismissed() {
+        prefs.edit().clear().commit()
+        assertEquals(false, UiSettings(prefs).introSeen.value)
+        UiSettings(prefs).markIntroSeen()
+        assertEquals(true, UiSettings(prefs).introSeen.value)
+    }
+
     @Test fun aCorruptStoredValueFallsBackToSimple() {
         prefs.edit().putString("mode", "TURBO").commit()
         assertEquals(UiMode.SIMPLE, UiSettings(prefs).mode.value)

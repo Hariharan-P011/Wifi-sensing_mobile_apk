@@ -9,4 +9,7 @@ import kotlinx.coroutines.flow.StateFlow
 class UiModeViewModel(private val settings: UiSettings) : ViewModel() {
     val mode: StateFlow<UiMode> = settings.mode
     fun setMode(m: UiMode) = settings.setMode(m)
+
+    val introSeen: StateFlow<Boolean> = settings.introSeen
+    fun dismissIntro() = settings.markIntroSeen()
 }

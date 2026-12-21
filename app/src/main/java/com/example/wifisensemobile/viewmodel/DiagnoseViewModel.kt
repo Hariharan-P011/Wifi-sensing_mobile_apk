@@ -29,7 +29,7 @@ data class DiagnoseResult(
     val validated: Boolean?, val findings: List<Finding>, val ran: List<String>
 )
 
-data class HistoryItem(val id: Long, val at: Long, val label: String, val ssid: String, val summary: String, val findings: List<Finding>)
+data class HistoryItem(val id: Long, val at: Long, val label: String, val ssid: String, val summary: String, val findings: List<Finding>, val rssi: Double? = null)
 
 data class DiagnoseUiState(val running: Boolean = false, val step: String = "", val label: String = "", val result: DiagnoseResult? = null)
 
@@ -44,7 +44,7 @@ class DiagnoseViewModel(
     val state: StateFlow<DiagnoseUiState> = _state.asStateFlow()
 
     val history: StateFlow<List<HistoryItem>> = dao.observeAll()
-        .map { l -> l.map { HistoryItem(it.id, it.createdAt, it.label, it.ssid, it.summary, Diagnosis.decode(it.findings)) } }
+        .map { l -> l.map { HistoryItem(it.id, it.createdAt, it.label, it.ssid, it.summary, Diagnosis.decode(it.findings), it.rssi) } }
         .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
     fun setLabel(text: String) = _state.update { it.copy(label = text.take(60)) }

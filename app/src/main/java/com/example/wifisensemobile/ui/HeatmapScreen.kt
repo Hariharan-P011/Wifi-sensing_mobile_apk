@@ -72,6 +72,11 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material.icons.filled.MoreVert
 import com.example.wifisensemobile.heatmap.WallMaterial
 import com.example.wifisensemobile.heatmap.WallModel
 import kotlin.math.roundToInt
@@ -87,6 +92,10 @@ import com.example.wifisensemobile.viewmodel.LAYER_SPEED
 import com.example.wifisensemobile.heatmap.HeightBand
 import com.example.wifisensemobile.heatmap.Interference
 import com.example.wifisensemobile.recommend.Recommendations
+import com.example.wifisensemobile.recommend.Action
+import com.example.wifisensemobile.recommend.ActionKind
+import com.example.wifisensemobile.recommend.WeakAreaCause
+import com.example.wifisensemobile.mode.UiMode
 import com.example.wifisensemobile.heatmap.LinkSpeed
 import com.example.wifisensemobile.heatmap.WifiStandard
 import com.example.wifisensemobile.viewmodel.SurveyStage
@@ -109,33 +118,66 @@ fun HeatmapScreen(
     export: ExportViewModel? = null,
     /** Results -> Share link (null, or cloud not ready, hides it). */
     share: ShareViewModel? = null,
+    /** Mode quick switch in the overflow menu. */
+    onMode: (UiMode) -> Unit = {},
     onScan: () -> Unit
 ) {
     val exportState = export?.state?.collectAsStateWithLifecycle()?.value
     val shareState = share?.state?.collectAsStateWithLifecycle()?.value ?: ShareUiState()
     val cloudNow = share?.cloudState?.collectAsStateWithLifecycle()?.value
     val cloudReady = cloudNow != null && cloudNow.configured && cloudNow.keyState == com.example.wifisensemobile.cloud.KeyState.READY
-    val showModelCard = showsAt(com.example.wifisensemobile.mode.UiMode.EXPERT)      // model card (RMSE, P0, leave-one-out) is Expert
+    val showModelCard = showsAt(UiMode.EXPERT)      // model card (RMSE, P0, leave-one-out) is Expert
+    val advanced = showsAt(UiMode.ADVANCED)
     val listState = androidx.compose.foundation.lazy.rememberLazyListState()
     androidx.compose.runtime.LaunchedEffect(survey.stage) { listState.scrollToItem(0) }      // every step opens at its top
     LazyColumn(
         Modifier.fillMaxSize(), state = listState, contentPadding = ScreenPadding, verticalArrangement = ScreenGap
     ) {
         item {
-            ScreenTitle(if (survey.meshHelper) "Helping a host" else "Signal survey")
+            Row(verticalAlignment = Alignment.Top) {
+                Box(Modifier.weight(1f)) { ScreenTitle(if (survey.meshHelper) "Helping a host" else "Signal survey") }
+                MapMenu(survey, onMode, onOpenMesh)
+            }
             Spacer(Modifier.height(Dimens.s))
             if (banner != null) banner() else StepHeader(survey.stage)
         }
         when (survey.stage) {
-            SurveyStage.PLAN -> planStep(vm, survey, saved, onOpenMesh)
+            SurveyStage.PLAN -> planStep(vm, survey, saved)
             SurveyStage.HOTSPOT -> hotspotStep(vm, scan, survey, onScan)
-            SurveyStage.MEASURE -> measureStep(vm, survey, onOpenMesh)
-            SurveyStage.RESULTS -> resultsStep(vm, survey, export, exportState, share, shareState, cloudReady, showModelCard)
+            SurveyStage.MEASURE -> measureStep(vm, survey, onOpenMesh, advanced)
+            SurveyStage.RESULTS -> resultsStep(vm, survey, export, exportState, share, shareState, cloudReady, showModelCard, advanced)
         }
     }
 }
 
-private val stepLabels = listOf("Plan", "Hotspot", "Measure", "Results")
+/** Overflow menu of the Map tab: the mode quick switch for everyone, multi-phone sessions for Expert (and while one is running). */
+@Composable
+private fun MapMenu(s: SurveyUiState, onMode: (UiMode) -> Unit, onOpenMesh: (Boolean) -> Unit) {
+    var open by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
+    val mode = LocalUiMode.current
+    val sessions = showsAt(UiMode.EXPERT) || s.meshHosting
+    Box {
+        IconButton(onClick = { open = true }) { Icon(Icons.Filled.MoreVert, contentDescription = "More options") }
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            Text("View", Modifier.padding(horizontal = Dimens.m, vertical = Dimens.xs), style = MaterialTheme.typography.labelMedium, color = Muted)
+            UiMode.entries.forEach { m ->
+                DropdownMenuItem(
+                    text = { Text(m.label) },
+                    leadingIcon = { if (m == mode) Icon(Icons.Filled.Check, contentDescription = "Current mode") },
+                    onClick = { open = false; onMode(m) }
+                )
+            }
+            if (sessions && !s.meshHelper) {
+                HorizontalDivider()
+                Text("Survey with several phones", Modifier.padding(horizontal = Dimens.m, vertical = Dimens.xs), style = MaterialTheme.typography.labelMedium, color = Muted)
+                DropdownMenuItem(text = { Text(if (s.meshHosting) "Open the session" else "Host a session") }, enabled = s.meshHosting || (s.hotspotPos != null && !s.measuring), onClick = { open = false; onOpenMesh(true) })
+                if (!s.meshHosting) DropdownMenuItem(text = { Text("Join a session") }, onClick = { open = false; onOpenMesh(false) })
+            }
+        }
+    }
+}
+
+private val stepLabels = listOf("Plan", "Router", "Measure", "Results")
 
 /** Plan, Hotspot, Measure, Results: done steps show a tick, the current one is highlighted. */
 @Composable
@@ -159,7 +201,7 @@ internal fun StepHeader(current: SurveyStage) {
     }
 }
 
-private fun LazyListScope.planStep(vm: MapViewModel, s: SurveyUiState, saved: List<SavedSurvey>, onOpenMesh: (Boolean) -> Unit) {
+private fun LazyListScope.planStep(vm: MapViewModel, s: SurveyUiState, saved: List<SavedSurvey>) {
     item {
         Panel("Floor plan") {
             val photo = remember(s.backdrop?.file) { s.backdrop?.file?.let { vm.backdropBitmap(it) }?.asImageBitmap() }
@@ -168,17 +210,11 @@ private fun LazyListScope.planStep(vm: MapViewModel, s: SurveyUiState, saved: Li
             s.fieldError?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
             Row(horizontalArrangement = Arrangement.spacedBy(Dimens.s), modifier = Modifier.fillMaxWidth()) {
                 if (s.planReturn) OutlinedButton(onClick = vm::cancelPlanEdit) { Text("Cancel") }
-                Button(onClick = vm::confirmPlan, modifier = Modifier.weight(1f)) { Text(if (s.planReturn) "Apply plan" else "Next: place the hotspot") }
+                Button(onClick = vm::confirmPlan, modifier = Modifier.weight(1f)) { Text(if (s.planReturn) "Apply plan" else "Next: place the router") }
             }
         }
     }
     item { BackdropPanel(vm, s) }
-    if (!s.planReturn) item {
-        Panel("Multi-phone session") {
-            Hint("Help someone else map their Wi-Fi: scan the host's QR code and measure where they ask. To host your own, finish the plan and hotspot first.")
-            OutlinedButton(onClick = { onOpenMesh(false) }, modifier = Modifier.fillMaxWidth()) { Text("Join a session") }
-        }
-    }
     if (saved.isNotEmpty() && !s.planReturn) {
         item { SectionHeader("Saved surveys") }
         items(saved, key = { it.id }) { sv ->
@@ -245,16 +281,16 @@ private fun LazyListScope.hotspotStep(vm: MapViewModel, scan: ScanUiState, s: Su
     val room = s.room ?: return
     item { LaunchedEffect(Unit) { if (scan.networks.isEmpty()) onScan() } }   // use the latest results, scan when there are none
     item {
-        Panel("1. Tap where the hotspot stands") {
+        Panel("1. Tap where the router stands") {
             RoomCanvas(room, s.hotspotPos, emptyList(), null, false, onTap = vm::placeHotspot, plan = s.plan)
             Hint(
-                s.hotspotPos?.let { "Hotspot at (${"%.1f".format(it.x)}, ${"%.1f".format(it.y)}) m. Tap again to move it." }
+                s.hotspotPos?.let { "Router at (${"%.1f".format(it.x)}, ${"%.1f".format(it.y)}) m. Tap again to move it." }
                     ?: "Top-left is (0, 0). The room is ${room.widthM} x ${room.lengthM} m."
             )
         }
     }
     item {
-        Panel("2. Which network is the hotspot?") {
+        Panel("2. Which network is the router?") {
             OutlinedButton(onClick = onScan, modifier = Modifier.fillMaxWidth()) { Text("Scan again") }
             if (scan.networks.isEmpty()) Hint("No networks yet. Scan first.")
             Hint("Pick the router you want to map. Tip: the network you are connected to gives the most reliable readings.")
@@ -281,15 +317,15 @@ private fun HotspotChoice(n: WifiNetwork, selected: Boolean, onClick: () -> Unit
             RadioButton(selected = selected, onClick = null)
             Column(Modifier.weight(1f)) {
                 Text(n.displayName, fontWeight = FontWeight.SemiBold)
-                Hint("Ch ${n.channel} • ${n.band.label} • ${n.bssid}")
+                Hint("Ch ${n.channel} • ${n.band.label}" + if (showsAt(UiMode.ADVANCED)) " • ${n.bssid}" else "")
             }
-            Text("${n.rssi} dBm", color = Teal)
+            SignalValue(n.rssi)
         }
     }
 }
 
 @OptIn(ExperimentalLayoutApi::class)
-private fun LazyListScope.measureStep(vm: MapViewModel, s: SurveyUiState, onOpenMesh: (Boolean) -> Unit) {
+private fun LazyListScope.measureStep(vm: MapViewModel, s: SurveyUiState, onOpenMesh: (Boolean) -> Unit, advanced: Boolean) {
     val room = s.room ?: return
     val need = HeatmapModel.MIN_POINTS_FOR_MAP
     item { PositioningPanel(vm, s) }
@@ -306,7 +342,7 @@ private fun LazyListScope.measureStep(vm: MapViewModel, s: SurveyUiState, onOpen
             LayerView(vm, s, room, need, results = false, suggestion = next)
             if (s.meshTarget == null) NextSpotHints(s, next)
             ModeControls(vm, s)
-            Row(verticalAlignment = Alignment.CenterVertically) {
+            if (advanced) Row(verticalAlignment = Alignment.CenterVertically) {
                 Checkbox(checked = s.showValues, onCheckedChange = vm::setShowValues)
                 Text("Show values")
             }
@@ -314,7 +350,7 @@ private fun LazyListScope.measureStep(vm: MapViewModel, s: SurveyUiState, onOpen
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(Dimens.s)) {
                     OutlinedButton(onClick = vm::deleteLast, enabled = s.points.isNotEmpty() && !s.measuring) { Text("Delete last") }
                     OutlinedButton(onClick = vm::resetWalk, enabled = s.points.isNotEmpty() && !s.measuring) { Text("Reset walk") }
-                    OutlinedButton(onClick = { vm.backTo(SurveyStage.HOTSPOT) }) { Text("Move hotspot") }
+                    OutlinedButton(onClick = { vm.backTo(SurveyStage.HOTSPOT) }) { Text("Move router") }
                     OutlinedButton(onClick = vm::editPlanFromMeasure, enabled = !s.measuring) { Text("Edit plan") }
                 }
                 Button(onClick = vm::showResults, enabled = s.grid != null && !s.measuring, modifier = Modifier.fillMaxWidth()) { Text("Done: see results") }
@@ -322,15 +358,10 @@ private fun LazyListScope.measureStep(vm: MapViewModel, s: SurveyUiState, onOpen
             }
         }
     }
-    if (!s.meshHelper) item {
+    if (!s.meshHelper && s.meshHosting) item {      // starting a session lives in the overflow menu (Expert); a running one stays reachable in every mode
         Panel("Multi-phone session") {
-            if (s.meshHosting) {
-                Text(s.meshInfo, style = MaterialTheme.typography.bodySmall, color = Teal)
-                Button(onClick = { onOpenMesh(true) }, modifier = Modifier.fillMaxWidth()) { Text("Open the session") }
-            } else {
-                Hint("More phones measure at the same time and the map fills in faster.")
-                OutlinedButton(onClick = { onOpenMesh(true) }, enabled = !s.measuring, modifier = Modifier.fillMaxWidth()) { Text("Host a session") }
-            }
+            Text(s.meshInfo, style = MaterialTheme.typography.bodySmall, color = Teal)
+            Button(onClick = { onOpenMesh(true) }, modifier = Modifier.fillMaxWidth()) { Text("Open the session") }
         }
     }
     if (!s.meshHelper) item {
@@ -356,21 +387,21 @@ private fun NextSpotHints(s: SurveyUiState, next: Point2?) {
     }
 }
 
-private fun LazyListScope.resultsStep(vm: MapViewModel, s: SurveyUiState, export: ExportViewModel?, exportState: ExportUiState?, share: ShareViewModel?, shareState: ShareUiState, cloudReady: Boolean, showModelCard: Boolean) {
+private fun LazyListScope.resultsStep(vm: MapViewModel, s: SurveyUiState, export: ExportViewModel?, exportState: ExportUiState?, share: ShareViewModel?, shareState: ShareUiState, cloudReady: Boolean, showModelCard: Boolean, advanced: Boolean) {
     val room = s.room ?: return
+    val ready = s.grid != null && s.hotspotPos != null
+    if (ready) item { ResultCard(s, room, vm::setRouterMovable, vm::setCablePossible) }      // the answer first: verdict, one action, why
     item {
         Panel("Signal map") {
             LayerView(vm, s, room, HeatmapModel.MIN_POINTS_FOR_MAP, results = true, suggestion = null)
-            Row(verticalAlignment = Alignment.CenterVertically) {
+            if (advanced) Row(verticalAlignment = Alignment.CenterVertically) {
                 Checkbox(checked = s.showValues, onCheckedChange = vm::setShowValues)
                 Text("Show values")
             }
         }
     }
-    if (s.grid != null && s.hotspotPos != null) {
-        item { CoveragePanel(room, s) }
+    if (ready) {
         if (showModelCard) s.fit?.let { f -> item { ModelPanel(f) } }
-        item { RecommendationsPanel(s) }
         if (export != null && exportState != null) item { ExportSection(export, s, exportState) }
         if (share != null && cloudReady && s.savedSurveyId != null) item { SharePanel(shareState) { share.share(s.savedSurveyId) } }
     }
@@ -383,25 +414,6 @@ private fun LazyListScope.resultsStep(vm: MapViewModel, s: SurveyUiState, export
     }
 }
 
-@Composable
-private fun CoveragePanel(room: Room, s: SurveyUiState) {
-    val summary = remember(s.grid, s.points, s.hotspotPos) { HeatmapModel.summarize(s.grid!!, room, s.hotspotPos!!) { s.plan.contains(it) } }
-    Panel("Coverage summary") {
-        val color = when (summary.verdict) {
-            CoverageVerdict.EXCELLENT -> Good; CoverageVerdict.GOOD -> Teal
-            CoverageVerdict.PATCHY -> Amber; CoverageVerdict.POOR -> Danger
-        }
-        Text("Overall: ${summary.verdict.label}", color = color, fontSize = 22.sp, fontWeight = FontWeight.Bold)
-        Text(summary.advice)
-        StatRow("Area above -67 dBm (video calls)", "${summary.pctAbove67}%")
-        StatRow("Area above -70 dBm (usable)", "${summary.pctAbove70}%")
-        StatRow("Area above -80 dBm (barely)", "${summary.pctAbove80}%")
-        StatRow("Average", "${"%.0f".format(summary.averageRssi)} dBm")
-        StatRow("Weakest spot", "${"%.0f".format(summary.weakestRssi)} dBm at (${"%.1f".format(summary.weakest.x)}, ${"%.1f".format(summary.weakest.y)}) m")
-        StatRow("Strongest", "${"%.0f".format(summary.strongestRssi)} dBm")
-        Hint("Areas far from every reading are estimated, so add more readings in weak corners to firm up the map.")
-    }
-}
 
 private val apPalette = listOf(
     Color(0xFFFF8A3D), Color(0xFF3DDCFF), Color(0xFFB66DFF), Color(0xFF7CFF6B),
@@ -412,7 +424,8 @@ private val apPalette = listOf(
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun LayerView(vm: MapViewModel, s0: SurveyUiState, room: Room, need: Int, results: Boolean, suggestion: Point2?) {
-    val s = if (results) s0 else s0.copy(layer = LAYER_HOTSPOT)           // layers are a Results feature; measuring always shows the surveyed hotspot
+    val adv = showsAt(UiMode.ADVANCED)
+    val s = if (results && adv) s0 else s0.copy(layer = LAYER_HOTSPOT)           // layers are an Advanced feature; measuring and Simple always show the surveyed router
     val hotspotMap = hotspotApMap(s)
     val all = listOfNotNull(hotspotMap) + s.apMaps
     val bands = all.map { it.band }.filter { it.isNotBlank() }.distinct()
@@ -435,7 +448,7 @@ private fun LayerView(vm: MapViewModel, s0: SurveyUiState, room: Room, need: Int
         else -> s.grid
     }
     val bandsHere = HeightBand.available(s.points)
-    if (results && bandsHere.isNotEmpty()) {
+    if (results && adv && bandsHere.isNotEmpty()) {
         Text("Height of the readings", style = MaterialTheme.typography.labelMedium)
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             FilterChip(s.heightBand == null, { vm.setHeightBand(null) }, { Text("All heights") })
@@ -443,9 +456,9 @@ private fun LayerView(vm: MapViewModel, s0: SurveyUiState, room: Room, need: Int
         }
         if (s.grid == null) Hint("Fewer than ${HeatmapModel.MIN_POINTS_FOR_MAP} readings at this height: measure more here, or pick another height.")
     }
-    if (results && s.grid != null) {
+    if (results && adv && s.grid != null) {
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            FilterChip(s.layer == LAYER_HOTSPOT, { vm.selectLayer(LAYER_HOTSPOT) }, { Text("${s.hotspotSsid.ifBlank { "Hotspot" }} (surveyed)") })
+            FilterChip(s.layer == LAYER_HOTSPOT, { vm.selectLayer(LAYER_HOTSPOT) }, { Text("${s.hotspotSsid.ifBlank { "Router" }} (surveyed)") })
             s.apMaps.forEach { m -> FilterChip(s.layer == m.bssid, { vm.selectLayer(m.bssid) }, { Text(m.name) }) }
             if (s.apMaps.isNotEmpty()) FilterChip(s.layer == LAYER_BEST, { vm.selectLayer(LAYER_BEST) }, { Text("Best AP here") })
             FilterChip(s.layer == LAYER_UNCERTAINTY, { vm.selectLayer(LAYER_UNCERTAINTY) }, { Text("Uncertainty") })
@@ -461,8 +474,8 @@ private fun LayerView(vm: MapViewModel, s0: SurveyUiState, room: Room, need: Int
             bands.forEach { b -> FilterChip(s.bandFilter == b, { vm.setBandFilter(b) }, { Text(b) }) }
         }
     }
-    RoomCanvas(room, s.hotspotPos, s.points, grid, s.showValues, onTap = if (results) ({ _ -> }) else vm::tapPlan,
-        walls = s.walls, wallLabels = wallLabels(s), plan = s.plan, overlay = overlayOf(s).copy(suggestion = suggestion),
+    RoomCanvas(room, s.hotspotPos, s.points, grid, s.showValues && adv, onTap = if (results) ({ _ -> }) else vm::tapPlan,
+        walls = s.walls, wallLabels = if (adv) wallLabels(s) else emptyList(), plan = s.plan, overlay = overlayOf(s).copy(suggestion = suggestion),
         cellColor = if (showInterf) { c, r -> interferenceColor(interference!!.at(c, r)) }
         else if (showSpeed) { c, r -> speedColor(speed!!.at(c, r), topMbps) }
         else if (showSd) { c, r -> uncertaintyColor(s.uncertainty!!.at(c, r)) } else if (showBest) { c, r ->
@@ -485,7 +498,7 @@ private fun LayerView(vm: MapViewModel, s0: SurveyUiState, room: Room, need: Int
         }
         showInterf -> {
             ScaleLegend(listOf(interferenceColor(0.0), interferenceColor(50.0), interferenceColor(100.0)), "0 clear", "50", "100 crowded")
-            Hint("How much the other APs' channels overlap the hotspot's channel (${s.hotspotFreq} MHz) at each spot, weighted by their signal there: the Networks-tab channel score, per cell. Neighbours are interpolated from your readings, so it is indicative.")
+            Hint("How much the other APs' channels overlap the router's channel (${s.hotspotFreq} MHz) at each spot, weighted by their signal there: the Networks-tab channel score, per cell. Neighbours are interpolated from your readings, so it is indicative.")
         }
         showSpeed -> {
             ScaleLegend(listOf(speedColor(0.0, topMbps), speedColor(topMbps / 2, topMbps), speedColor(topMbps, topMbps)), "no link", "${(topMbps / 2).roundToInt()}", "${topMbps.roundToInt()} Mbps")
@@ -493,7 +506,7 @@ private fun LayerView(vm: MapViewModel, s0: SurveyUiState, room: Room, need: Int
         }
         grid == null -> Hint(readingsHint(s.mode, need))
         else -> {
-            Legend()
+            Legend(adv)
             if (other != null) Hint("${other.name}: its position is unknown, so this is interpolated from ${other.readings} readings only (no wall model). Indicative.")
         }
     }
@@ -506,34 +519,96 @@ internal fun hotspotApMap(s: SurveyUiState): ApMap? = s.grid?.let { g ->
 }
 
 @Composable
-internal fun RecommendationsPanel(s: SurveyUiState) {
-    val report = remember(s.fit, s.plan, s.hotspotPos, s.points, s.apMaps) {
-        val f = s.fit; val hs = s.hotspotPos; val me = hotspotApMap(s)
-        if (f == null || hs == null) null else Recommendations.build(s.plan, hs, s.hotspotBssid, s.points, f, listOfNotNull(me) + s.apMaps)
-    } ?: return
+internal fun ResultCard(s: SurveyUiState, room: Room, onMovable: (Boolean?) -> Unit = {}, onCable: (Boolean?) -> Unit = {}) {
+    val hs = s.hotspotPos ?: return
+    val grid = s.grid ?: return
+    val advanced = showsAt(com.example.wifisensemobile.mode.UiMode.ADVANCED)
+    val summary = remember(s.grid, s.points, s.hotspotPos) { HeatmapModel.summarize(grid, room, hs) { s.plan.contains(it) } }
     val top = s.advice.firstOrNull()
-    Panel("Recommendations") {
-        if (top != null) {
-            Text(top.title, fontWeight = FontWeight.SemiBold)
-            Text(top.why)
-            top.note?.let { Hint(it) }
+    var details by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
+    Panel("Your result") {
+        val color = when (summary.verdict) {
+            CoverageVerdict.EXCELLENT -> Good; CoverageVerdict.GOOD -> Teal
+            CoverageVerdict.PATCHY -> Amber; CoverageVerdict.POOR -> Danger
         }
-        report.placement?.takeIf { top == null }?.let {
-            Text("Access point position", fontWeight = FontWeight.SemiBold)
-            Text(it.message)
-            if (it.moved) Hint("Simulated with the fitted model (P0, exponent and wall losses), not measured. Move it, then survey again to check.")
+        Text("Coverage: ${summary.verdict.label}", color = color, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+        if (top != null) ActionBlock(top) else Text(summary.advice)
+        s.fit?.takeIf { summary.verdict != CoverageVerdict.EXCELLENT }?.let { Hint(WeakAreaCause.explain(hs, it, summary.weakest, summary.weakestRssi).message) }
+        AskOnce(s, onMovable, onCable)
+        if (advanced) {
+            TextButton(onClick = { details = !details }) { Text(if (details) "Hide details" else "Details") }
+            if (details) ResultDetails(s, summary, top)
         }
-        Text("Channel", fontWeight = FontWeight.SemiBold)
-        if (report.channels.isEmpty()) Hint("No channel data in this survey (readings saved by an older version, or only connected-link readings). Take readings by scan to get channel advice.")
-        report.channels.forEach { Text(it.message) }
-        if (report.channels.isNotEmpty()) Hint("Only the access points heard during this survey are counted.")
-        report.band?.let { Text("Band", fontWeight = FontWeight.SemiBold); Text(it.message) }
     }
 }
 
+/** One piece of advice: title, why, the caveat, and per-room before/after when the plan has several rooms. */
+@Composable
+private fun ActionBlock(a: Action) {
+    Text(a.title, fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.titleMedium)
+    Text(a.why)
+    a.effect?.rooms?.takeIf { it.size > 1 }?.filter { it.before != it.after }?.forEach {
+        Text("${it.name ?: "Room ${it.room + 1}"}: ${it.before.label} to ${it.after.label}", style = MaterialTheme.typography.bodyMedium, color = Teal)
+    }
+    a.note?.let { Hint(it) }
+}
+
+/** Two yes/no questions, shown only when the advice depends on them, and kept visible after answering so the answer can change. */
+@Composable
+private fun AskOnce(s: SurveyUiState, onMovable: (Boolean?) -> Unit, onCable: (Boolean?) -> Unit) {
+    val kinds = s.advice.map { it.kind }.toSet()
+    val askMove = s.routerMovable != null || ActionKind.MOVE_ROUTER in kinds
+    val askCable = s.cablePossible != null || ActionKind.ADD_EXTENDER in kinds || ActionKind.ADD_WIRED_MESH in kinds
+    if (!askMove && !askCable) return
+    Text("Two quick questions to tailor this", style = MaterialTheme.typography.labelMedium, color = Muted)
+    if (askMove) YesNo("Can your router be moved?", s.routerMovable, onMovable)
+    if (askCable) YesNo("Can you run a cable between rooms?", s.cablePossible, onCable)
+}
+
+@Composable
+private fun YesNo(question: String, answer: Boolean?, onAnswer: (Boolean?) -> Unit) {
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Dimens.s)) {
+        Text(question, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+        FilterChip(answer == true, { onAnswer(if (answer == true) null else true) }, { Text("Yes") })
+        FilterChip(answer == false, { onAnswer(if (answer == false) null else false) }, { Text("No") })
+    }
+}
+
+/** Advanced and up: the numbers, the other options, and the channel and band advice (without repeating the top action). */
+@Composable
+private fun ResultDetails(s: SurveyUiState, summary: com.example.wifisensemobile.heatmap.CoverageSummary, top: Action?) {
+    val report = remember(s.fit, s.plan, s.hotspotPos, s.points, s.apMaps) {
+        val f = s.fit; val hs = s.hotspotPos; val me = hotspotApMap(s)
+        if (f == null || hs == null) null else Recommendations.build(s.plan, hs, s.hotspotBssid, s.points, f, listOfNotNull(me) + s.apMaps)
+    }
+    StatRow("Area above -67 dBm (video calls)", "${summary.pctAbove67}%", term = "dBm")
+    StatRow("Area above -70 dBm (usable)", "${summary.pctAbove70}%")
+    StatRow("Area above -80 dBm (barely)", "${summary.pctAbove80}%")
+    StatRow("Average", "${"%.0f".format(summary.averageRssi)} dBm")
+    StatRow("Weakest spot", "${"%.0f".format(summary.weakestRssi)} dBm at (${"%.1f".format(summary.weakest.x)}, ${"%.1f".format(summary.weakest.y)}) m")
+    StatRow("Strongest", "${"%.0f".format(summary.strongestRssi)} dBm")
+    Hint("Areas far from every reading are estimated, so add more readings in weak corners to firm up the map.")
+    s.advice.drop(1).takeIf { it.isNotEmpty() }?.let { more ->
+        Text("Other options", fontWeight = FontWeight.SemiBold)
+        more.forEach { Text(it.title, style = MaterialTheme.typography.bodyMedium); Hint(it.why) }
+    }
+    if (report == null) return
+    if (s.advice.isEmpty()) report.placement?.let { Text("Router position", fontWeight = FontWeight.SemiBold); Text(it.message) }
+    val channels = report.channels.filter { it.message != top?.why }          // the top action already says it
+    val band = report.band?.takeIf { it.message != top?.why }
+    if (channels.isNotEmpty() || report.channels.isEmpty()) {
+        Text("Channel", fontWeight = FontWeight.SemiBold)
+        if (report.channels.isEmpty()) Hint("No channel data in this survey (readings saved by an older version, or only connected-link readings). Take readings by scan to get channel advice.")
+        channels.forEach { Text(it.message) }
+        if (report.channels.isNotEmpty()) Hint("Only the networks heard during this survey are counted.")
+    }
+    band?.let { Text("Band", fontWeight = FontWeight.SemiBold); Text(it.message) }
+}
+
+
 /** What to do next while the map is not yet drawn, per positioning mode. */
 internal fun readingsHint(mode: PositionMode, need: Int): String = when (mode) {
-    PositionMode.TAPS -> "Tap $need different spots on the plan where you stand (near, middle and far from the hotspot works best) and the full-room map is drawn."
+    PositionMode.TAPS -> "Tap $need different spots on the plan where you stand (near, middle and far from the router works best) and the full-room map is drawn."
     PositionMode.STEPS -> "Press I'm here at a known spot, walk, and stop for a moment at $need or more places; readings are placed when you confirm the next waypoint."
     PositionMode.AR -> "Finish the AR alignment, then walk and stand still for about 1.5 s at $need or more places; readings are taken automatically."
 }
@@ -594,14 +669,14 @@ internal fun ScaleLegend(colors: List<Color>, low: String, mid: String, high: St
 }
 
 @Composable
-private fun Legend() {
+private fun Legend(dbm: Boolean) {
     Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
         Box(
             Modifier.fillMaxWidth().height(10.dp).clip(RoundedCornerShape(5.dp))
                 .background(Brush.horizontalGradient(HeatColors.gradientColors.map { Color(it) }))
         )
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            listOf("-90 dBm weak", "-65", "-40 dBm strong").forEach { Text(it, fontSize = 10.sp, color = Muted) }
+            (if (dbm) listOf("-90 dBm weak", "-65", "-40 dBm strong") else listOf("Bad", "Good", "Excellent")).forEach { Text(it, fontSize = 10.sp, color = Muted) }
         }
     }
 }

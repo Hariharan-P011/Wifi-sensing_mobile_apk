@@ -36,7 +36,7 @@ class RecommendationsTest {
         assertTrue(a.moved)
         assertTrue("gain ${a.gainPct}", a.gainPct > 0)
         assertTrue("best at ${a.best}", a.best.x in 2.0..9.0)
-        assertTrue(a.message.contains("Move the access point"))
+        assertTrue(a.message.contains("Move the router"))
     }
 
     @Test fun anAlreadyGoodSpotIsKept() {
@@ -76,7 +76,7 @@ class RecommendationsTest {
         val maps = listOf(map("2.4 GHz") { -55.0 }, map("5 GHz") { x -> if (x < 6) -55.0 else -85.0 })
         val a = Recommendations.bandAdvice(twoRooms, maps, fit)!!
         assertEquals(100, a.pct24); assertEquals(50, a.pct5)
-        assertTrue(a.message.contains("5 GHz reaches 50%") && a.message.contains("brick wall"))
+        assertTrue(a.message.contains("5 GHz gives a usable signal on 50%") && a.message.contains("brick wall"))
         assertNull(Recommendations.bandAdvice(twoRooms, listOf(map("2.4 GHz") { -55.0 }, map("5 GHz") { -58.0 }), fit))     // similar: no advice
         assertNull(Recommendations.bandAdvice(twoRooms, listOf(map("2.4 GHz") { -55.0 }), fit))                              // one band only
         assertNotNull(Recommendations.bandAdvice(twoRooms, listOf(map("2.4 GHz") { x -> if (x < 6) -55.0 else -85.0 }, map("5 GHz") { -55.0 }), null))
@@ -90,7 +90,7 @@ class WeakAreaTest {
     @Test fun namesTheWallThatCausesTheWeakArea() {
         val w = com.example.wifisensemobile.recommend.WeakAreaCause.explain(Point2(1.0, 2.5), fit, Point2(6.5, 2.5), -80.0)
         assertEquals(1, w.walls.size)
-        assertTrue(w.message, w.message.contains("1 brick wall") && w.message.startsWith("Weakest area: around (6.5, 2.5) m at -80 dBm") && w.message.contains("Mainly the walls"))
+        assertTrue(w.message, w.message.contains("1 brick wall") && w.message.startsWith("Weakest area: around (6.5, 2.5) m (signal: bad)") && w.message.contains("Mainly the walls"))
     }
 
     @Test fun plainDistanceWhenNoWallIsCrossed() {

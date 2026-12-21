@@ -98,7 +98,9 @@ private fun AppShell(factory: androidx.lifecycle.ViewModelProvider.Factory, onSc
                     val vm: DiagnoseViewModel = viewModel(factory = factory)
                     val state by vm.state.collectAsStateWithLifecycle()
                     val history by vm.history.collectAsStateWithLifecycle()
-                    DiagnoseScreen(state, history, vm::setLabel, { onScan(); vm.run() }, vm::delete)     // onScan asks for the permissions on first use
+                    val introSeen by modeVm.introSeen.collectAsStateWithLifecycle()
+                    DiagnoseScreen(state, history, vm::setLabel, { onScan(); vm.run() }, vm::delete,     // onScan asks for the permissions on first use
+                        introSeen = introSeen, onIntroDone = { modeVm.dismissIntro(); onScan() })
                 }
                 composable(Destination.Map.route) {
                     val vm: MapViewModel = viewModel(factory = factory)
@@ -111,7 +113,7 @@ private fun AppShell(factory: androidx.lifecycle.ViewModelProvider.Factory, onSc
                     // The helper's own measuring screen, with the session banner on top
                     val export: ExportViewModel = viewModel(factory = factory)
                     val share: com.example.wifisensemobile.viewmodel.ShareViewModel = viewModel(factory = factory)
-                    HeatmapScreen(vm, scan, survey, saved, export = export, share = share, onOpenMesh = { host -> nav.navigate(if (host) MESH_HOST else MESH_JOIN) },
+                    HeatmapScreen(vm, scan, survey, saved, export = export, share = share, onMode = modeVm::setMode, onOpenMesh = { host -> nav.navigate(if (host) MESH_HOST else MESH_JOIN) },
                         banner = if (helping && helper != null) ({ HelperBanner(helper!!, survey.meshInfo, mesh::stop) }) else null, onScan = onScan)
                 }
                 composable(MESH_HOST) {

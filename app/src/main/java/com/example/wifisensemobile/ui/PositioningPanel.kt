@@ -102,8 +102,8 @@ internal fun ArPanelContent(
     if (ar.stage != ArStage.IDLE) camera()
     Hint(
         when (ar.stage) {
-            ArStage.IDLE -> "AR aligns itself to the room: you stand at the hotspot, then walk to a second known spot. Readings are taken automatically when you stand still."
-            ArStage.AT_HOTSPOT -> "Step 1 of 2: stand at the hotspot (the orange dot) and press I'm at the hotspot."
+            ArStage.IDLE -> "AR aligns itself to the room: you stand at the router, then walk to a second known spot. Readings are taken automatically when you stand still."
+            ArStage.AT_HOTSPOT -> "Step 1 of 2: stand at the router (the orange dot) and press I'm at the router."
             ArStage.SECOND -> "Step 2 of 2: walk at least 1 m to a known spot, tap it on the plan, press I'm here."
             ArStage.TRACKING -> "Aligned. Stand still for about 1.5 s to take a reading." +
                 (ar.heightM?.let { " Height ${"%+.1f".format(it)} m." } ?: "")
@@ -114,7 +114,7 @@ internal fun ArPanelContent(
     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         when (ar.stage) {
             ArStage.IDLE -> Button(onClick = onStart) { Text("Start AR") }
-            ArStage.AT_HOTSPOT -> Button(onClick = onHotspot, enabled = ar.tracking == ArTracking.TRACKING) { Text("I'm at the hotspot") }
+            ArStage.AT_HOTSPOT -> Button(onClick = onHotspot, enabled = ar.tracking == ArTracking.TRACKING) { Text("I'm at the router") }
             ArStage.SECOND -> Button(onClick = onHere, enabled = ar.pending != null && ar.tracking == ArTracking.TRACKING) { Text("I'm here") }
             ArStage.TRACKING -> {}
         }

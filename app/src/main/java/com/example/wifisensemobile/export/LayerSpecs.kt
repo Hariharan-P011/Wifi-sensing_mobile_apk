@@ -41,7 +41,7 @@ fun layerSpec(s: SurveyUiState, id: String): LayerSpec? {
         LAYER_INTERFERENCE -> Interference.grid(s.hotspotFreq, s.apMaps)?.let { g ->
             LayerSpec(id, "Channel interference", g, { c, r -> interferenceColor(g.at(c, r)).toArgb() },
                 listOf(0.0, 50.0, 100.0).map { interferenceColor(it).toArgb() }, "0 clear", "50", "100 crowded",
-                "Overlap of the other access points' channels with the hotspot's channel, weighted by their signal at each spot. Interpolated from the readings.")
+                "Overlap of the other networks' channels with the router's channel, weighted by their signal at each spot. Interpolated from the readings.")
         }
         LAYER_SPEED -> {
             val g = LinkSpeed.grid(grid, s.speedStandard, s.speedWidthMhz)
@@ -51,7 +51,7 @@ fun layerSpec(s: SurveyUiState, id: String): LayerSpec? {
                 "From the signal alone: 2 spatial streams, short guard interval, no interference. Real downloads are about ${(LinkSpeed.THROUGHPUT_FACTOR * 100).toInt()}% of this.")
         }
         else -> LayerSpec(LAYER_HOTSPOT, "Signal strength", grid, { c, r -> HeatColors.argb(grid.at(c, r)) },
-            HeatColors.gradientColors, "-90 dBm weak", "-65", "-40 dBm strong", "Estimated signal of the surveyed access point: wall-aware model plus kriged residuals.")
+            HeatColors.gradientColors, "-90 dBm weak", "-65", "-40 dBm strong", "Estimated signal of the surveyed router: wall-aware model plus kriged residuals.")
     }
 }
 

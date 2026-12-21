@@ -19,10 +19,10 @@ object WeakAreaCause {
         val where = "(${"%.1f".format(at.x)}, ${"%.1f".format(at.y)}) m"
         val kinds = crossed.groupBy { it.wall.material.label.lowercase() }.map { (m, l) -> "${l.size} $m wall${if (l.size > 1) "s" else ""}" }.joinToString(", ")
         val cause = when {
-            crossed.isEmpty() -> "It is ${"%.1f".format(d)} m from the access point with no wall in between, so distance alone costs about ${Math.round(distLoss)} dB."
+            crossed.isEmpty() -> "It is ${"%.1f".format(d)} m from the router with no wall in between, so distance alone costs about ${Math.round(distLoss)} dB."
             wallLoss >= distLoss -> "Mainly the walls in between ($kinds, about ${Math.round(wallLoss)} dB); distance (${"%.1f".format(d)} m) adds about ${Math.round(distLoss)} dB."
             else -> "Mostly distance (${"%.1f".format(d)} m, about ${Math.round(distLoss)} dB), plus $kinds (about ${Math.round(wallLoss)} dB)."
         }
-        return WeakArea(at, rssi, d, distLoss, crossed, "Weakest area: around $where at ${Math.round(rssi)} dBm. $cause")
+        return WeakArea(at, rssi, d, distLoss, crossed, "Weakest area: around $where (signal: ${com.example.wifisensemobile.heatmap.SignalQuality.of(rssi).label.lowercase()}). $cause")
     }
 }

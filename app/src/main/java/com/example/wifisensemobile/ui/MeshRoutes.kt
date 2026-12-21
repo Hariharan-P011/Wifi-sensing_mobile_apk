@@ -42,11 +42,11 @@ fun HostRoute(mesh: MeshViewModel, map: MapViewModel, survey: SurveyUiState, hos
     }
     Column(Modifier.fillMaxSize().padding(Dimens.m), verticalArrangement = Arrangement.spacedBy(Dimens.m)) {
         ScreenTitle("Host a session", "Other phones help you measure")
-        if (!ready) Panel { Text("Draw the plan, place the hotspot and choose its network first (the Measure step). The session uses that plan."); TextButton(onClick = onBack) { Text("Back") } }
+        if (!ready) Panel { Text("Draw the plan, place the router and choose its network first (the Measure step). The session uses that plan."); TextButton(onClick = onBack) { Text("Back") } }
         else MeshPermissionGate {
             Panel("Start") {
                 Text("Your phone keeps the plan, the clock and the final map. Helpers join with a QR code and you approve each one.")
-                Hint("Stay connected to ${survey.hotspotSsid.ifBlank { "the hotspot" }}: the link between phones is Bluetooth only, so no phone leaves its Wi-Fi.")
+                Hint("Stay connected to ${survey.hotspotSsid.ifBlank { "the router" }}: the link between phones is Bluetooth only, so no phone leaves its Wi-Fi.")
                 Button(onClick = { mesh.startHost(survey.plan, survey.hotspotPos!!, survey.hotspotBssid, survey.hotspotSsid) }, modifier = Modifier.fillMaxWidth()) { Text("Start hosting") }
                 TextButton(onClick = onBack) { Text("Back") }
             }
