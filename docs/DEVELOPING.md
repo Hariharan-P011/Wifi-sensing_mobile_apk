@@ -17,7 +17,7 @@ export JAVA_HOME=C:/dev/jdk-21 GRADLE_USER_HOME=C:/dev/gradle-home ANDROID_HOME=
 
 ## Build flavours
 Dimension `distribution`: **offline** (default) and **cloud**, same application id.
-- `offline`: no Firebase libraries and no cloud code. It keeps the `INTERNET` permission (user decision 2026-12-21) so Diagnose can run its router round-trip test (local router only); the app sends nothing online. Settings shows "Cloud not available in this build".
+- `offline`: no Firebase libraries and no cloud code. It keeps the `INTERNET` permission (user decision 2026-12-21) so Diagnose can run its router round-trip test (local router only); the app sends nothing online, and ML Kit's usage logging (Google datatransport service/receiver) is removed from this flavour by `app/src/offline/AndroidManifest.xml`. Settings shows "Cloud not available in this build".
 - `cloud`: adds Firebase (BoM, Auth, Firestore, Storage), the `INTERNET` permission and `FirebaseCloud.kt`. Without `app/src/cloud/google-services.json` it still builds and Settings says "Cloud not set up in this build".
 - Code split: `app/src/cloud/` and `app/src/offline/` each hold a `cloud/CloudFactory.kt` (the only place that knows which backend exists); `app/src/cloud/.../FirebaseCloud.kt` is the one file that imports Firebase. Everything else uses the `CloudBackend` interface.
 

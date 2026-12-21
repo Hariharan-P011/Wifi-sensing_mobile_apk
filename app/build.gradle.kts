@@ -7,7 +7,7 @@ plugins {
 }
 
 // Optional cloud (the `cloud` flavour only): the plugin runs only when the (gitignored) config file is present; without it the cloud build
-// still compiles and shows "Cloud not set up in this build". The `offline` flavour has no Firebase code, keys or INTERNET permission.
+// still compiles and shows "Cloud not set up in this build". The `offline` flavour has no Firebase code or keys; it keeps INTERNET only for the local router test.
 if (file("src/cloud/google-services.json").exists()) {
     apply(plugin = "com.google.gms.google-services")
     // The offline variants have no google-services.json by design.
@@ -31,7 +31,7 @@ android {
 
     flavorDimensions += "distribution"
     productFlavors {
-        // Default: nothing leaves the phone. No Firebase, no INTERNET permission (so no router ping / TCP test in Diagnose).
+        // Default: nothing leaves the phone. No Firebase; INTERNET only for the local router test, ML Kit usage logging removed (app/src/offline manifest).
         create("offline") { dimension = "distribution"; isDefault = true; buildConfigField("boolean", "CLOUD", "false") }
         // Optional account, encrypted backup/sync and share links through Firebase (docs/CLOUD_SETUP.md).
         create("cloud") { dimension = "distribution"; buildConfigField("boolean", "CLOUD", "true") }

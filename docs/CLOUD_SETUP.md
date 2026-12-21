@@ -1,6 +1,6 @@
 # Cloud setup (optional)
 
-The app builds, tests and runs without any of this. Cloud is a separate build flavour: the default **offline** flavour has no Firebase code and no internet permission (Settings says "Cloud not available in this build"); the **cloud** flavour has it, and without `app/src/cloud/google-services.json` its Settings says "Cloud not set up in this build". Do these steps once to switch the cloud on for your own builds.
+The app builds, tests and runs without any of this. Cloud is a separate build flavour: the default **offline** flavour has no Firebase code and sends nothing online (INTERNET kept only for the local router test) (Settings says "Cloud not available in this build"); the **cloud** flavour has it, and without `app/src/cloud/google-services.json` its Settings says "Cloud not set up in this build". Do these steps once to switch the cloud on for your own builds.
 
 ## 1. Create the Firebase project
 1. Go to https://console.firebase.google.com and create a project. Turn Google Analytics **off** (the app has no analytics).
