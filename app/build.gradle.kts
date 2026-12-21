@@ -25,8 +25,8 @@ android {
         applicationId = "com.example.wifisensemobile"
         minSdk = 26
         targetSdk = 36
-        versionCode = 3
-        versionName = "2.0.0-alpha01"
+        versionCode = 4
+        versionName = "2.1.0-alpha01"
     }
 
     flavorDimensions += "distribution"

@@ -1,4 +1,4 @@
-# Handover: Wi-Fi Sense 2.0 redesign
+# Handover: Wi-Fi Sense 2.0 redesign (now at 2.1.0-alpha01)
 
 Branch `feature/redesign` (55 commits ahead of `main`; `main` is unchanged). Nothing is merged: review it, then merge if you want it.
 
@@ -11,6 +11,15 @@ A Wi-Fi **diagnosis** tool, not just a heatmap. Four tabs:
 | Map | Floor-plan editor (walls, obstacles, doors, photo backdrop) → walk survey → heatmap with an uncertainty layer, best-AP map, PDF export |
 | Networks | Nearby APs, channel congestion, recommended channel (the original app's job) |
 | Settings | Auto scan, Drone watch (experimental, moved here), optional cloud backup, About |
+
+## What's new in 2.1.0-alpha01 ("answer first, depth on demand")
+- **Three modes** (Settings, remembered): Simple (verdict, one action, plain words), Advanced (+ dBm, all layers, channel table), Expert (+ model card, editable walls, sessions, Drone watch). Same data in every mode; "?" explains terms.
+- **Survey presets and accuracy:** Quick check, Whole home, Pro survey; accuracy slider (quick, normal, thorough).
+- **Quick rooms:** type a room's name and size instead of drawing; rooms line up, press and hold (or the Move buttons) to rearrange; star the important ones.
+- **Advice ladder:** change a setting, move the router, add an extender or a wired mesh unit, or check the internet line. The recommended spot is marked on the map. Asks "Can your router move?" and "Can you run a cable?" once.
+- **Plain answers:** a room-aware headline ("Coverage: Good except Office"), per-room Weak/Good, a "Rough estimate" flag until there are enough readings, and a room comparison on Diagnose.
+- **Accessibility:** large-text layouts, 48 dp touch targets, TalkBack reading order and map summary, non-gesture room moving.
+- Database v10 (room names, important rooms, Diagnose numbers); migration tested.
 
 ## What changed, by phase (details: `REDESIGN_PLAN.md`)
 - **P0 Foundations:** split into a pure-Kotlin `:core` module (all maths, JVM-tested) and `:app`; real Room migrations (v2 → v9, schemas exported, migration tests); R8; screenshot tests.
@@ -36,9 +45,11 @@ JDK 17+ and Android SDK 36. Commands are in `DEVELOPING.md`; short version:
 5. **OUI vendor list:** confirm IEEE's redistribution terms before a store release (`OUI_DATA.md`).
 6. **Firebase project:** only if you want cloud backup (`CLOUD_SETUP.md`).
 
+7. **2.1 open decisions:** keep Simple as the default for existing alpha users; whether Whole home or Quick check should be the default preset; whether the AI advice seam (`recommend/Advisor.kt`, see `V2_1_PLAN.md`) is ever built; the list under "Review later" in `V2_1_PLAN.md`.
+
 ## Not yet tested on real hardware
 Checked on a vivo (Android 11): survey, plan editor, Diagnose (real readings, router test), DB upgrade from the old version.
-Still open (list in `DEVICE_CHECKS.md`): ARCore positioning, step-walk accuracy, a real two-phone session, photo-alignment gestures, cloud sign-in/sync, Google sign-in, PDF export on a phone, Android 12+ behaviour.
+The 2.1 features (modes, quick rooms, advice, large text, TalkBack) are checked only on the emulator and in screenshot tests: rows 61-70 in `DEVICE_CHECKS.md` need a phone. Still open (list in `DEVICE_CHECKS.md`): ARCore positioning, step-walk accuracy, a real two-phone session, photo-alignment gestures, cloud sign-in/sync, Google sign-in, PDF export on a phone, Android 12+ behaviour.
 
 ## Honest limits
 Phones report signal in coarse 1 dB steps and throttle scans (about 4 per 2 minutes), so maps are estimates; the app shows its own error figure. Congestion is a model, not airtime measurement. More in `REDESIGN_PLAN.md` → "Honest limits".

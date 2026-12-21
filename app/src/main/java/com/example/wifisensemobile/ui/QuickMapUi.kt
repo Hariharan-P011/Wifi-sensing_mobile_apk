@@ -53,7 +53,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.TextStyle
@@ -61,6 +63,7 @@ import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.wifisensemobile.mode.UiMode
@@ -136,7 +139,7 @@ internal fun QuickRoomsPanel(s: SurveyUiState, vm: MapViewModel, showDrawSwitch:
         AddRoomForm(rooms.size, s.preset, vm)      // first, so it stays where the thumb is while the room list grows below it
         if (rooms.isNotEmpty()) {
             QuickCanvas(rooms, vm::moveQuickRoom)
-            Hint("Press and hold a room, then drag to move it. Rooms that touch share a wall.")
+            Hint("Press and hold a room, then drag to move it, or use the move buttons under each room. Rooms that touch share a wall.")
             rooms.forEachIndexed { i, r -> RoomRow(i, r, vm) }
         }
         s.fieldError?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
@@ -147,15 +150,27 @@ internal fun QuickRoomsPanel(s: SurveyUiState, vm: MapViewModel, showDrawSwitch:
 @Composable
 private fun RoomRow(i: Int, r: QuickRoom, vm: MapViewModel) {
     var text by remember(i) { mutableStateOf(r.name) }      // local so a cleared field can stay empty while the plan falls back to "Room n"
+    var movePanel by rememberSaveable(i) { mutableStateOf(false) }
+    val name = r.name.ifBlank { "room ${i + 1}" }
+    val moves = listOf("left" to (-MOVE_STEP to 0.0), "right" to (MOVE_STEP to 0.0), "up" to (0.0 to -MOVE_STEP), "down" to (0.0 to MOVE_STEP))
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Dimens.xs)) {
         OutlinedTextField(
-            text, { text = it; vm.renameQuickRoom(i, it) }, Modifier.weight(1f), singleLine = true,
-            label = { Text("Room ${i + 1}: ${QuickRoomText.size(r)}") }
+            text, { text = it; vm.renameQuickRoom(i, it) },
+            Modifier.weight(1f).semantics { customActions = moves.map { (dir, d) -> CustomAccessibilityAction("Move $name $dir") { vm.moveQuickRoom(i, r.x + d.first, r.y + d.second); true } } },      // TalkBack: no press-and-hold needed
+            singleLine = true, label = { Text("Room ${i + 1}") }, supportingText = { Text(QuickRoomText.size(r)) }
         )
-        StarToggle(r.name.ifBlank { "room ${i + 1}" }, r.important) { vm.setQuickRoomImportant(i, it) }
-        IconButton(onClick = { vm.removeQuickRoom(i) }, Modifier.size(48.dp)) { Icon(Icons.Filled.Delete, contentDescription = "Remove ${r.name.ifBlank { "room ${i + 1}" }}") }
+        StarToggle(name, r.important) { vm.setQuickRoomImportant(i, it) }
+        IconButton(onClick = { vm.removeQuickRoom(i) }, Modifier.size(48.dp)) { Icon(Icons.Filled.Delete, contentDescription = "Remove $name") }
+    }
+    TextButton(onClick = { movePanel = !movePanel }, Modifier.heightIn(min = 48.dp)) { Text(if (movePanel) "Hide move buttons" else "Move $name with buttons") }
+    if (movePanel) FlowRow(horizontalArrangement = Arrangement.spacedBy(Dimens.s)) {
+        moves.forEach { (dir, d) ->
+            OutlinedButton(onClick = { vm.moveQuickRoom(i, r.x + d.first, r.y + d.second) }, Modifier.heightIn(min = 48.dp).semantics { contentDescription = "Move $name $dir by half a metre" }) { Text(dir.replaceFirstChar { it.uppercase() }) }
+        }
     }
 }
+
+private const val MOVE_STEP = 0.5
 
 internal object QuickRoomText {
     fun size(r: QuickRoom) = "${com.example.wifisensemobile.data.formatMetres(r.widthM)} x ${com.example.wifisensemobile.data.formatMetres(r.lengthM)} m"
@@ -178,10 +193,12 @@ private fun AddRoomForm(count: Int, preset: SurveyPreset, vm: MapViewModel) {
     val full = preset.maxRooms?.let { count >= it } == true
     if (full) { Hint("A quick check covers one room. Pick Whole home above to add more."); return }
     OutlinedTextField(name, { name = it }, Modifier.fillMaxWidth(), singleLine = true, label = { Text("Room name") })
-    Row(horizontalArrangement = Arrangement.spacedBy(Dimens.s), verticalAlignment = Alignment.CenterVertically) {
-        OutlinedTextField(w, { w = it }, Modifier.weight(1f), singleLine = true, label = { Text("Width (m)") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal))
-        Text("x")
-        OutlinedTextField(l, { l = it }, Modifier.weight(1f), singleLine = true, label = { Text("Length (m)") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal))
+    val big = LocalDensity.current.fontScale > 1.3f      // large text: one field per line, so the labels never wrap onto the border
+    val widthField: @Composable (Modifier) -> Unit = { m -> OutlinedTextField(w, { w = it }, m, singleLine = true, label = { Text("Width (m)") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal)) }
+    val lengthField: @Composable (Modifier) -> Unit = { m -> OutlinedTextField(l, { l = it }, m, singleLine = true, label = { Text("Length (m)") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal)) }
+    if (big) { widthField(Modifier.fillMaxWidth()); lengthField(Modifier.fillMaxWidth()) }
+    else Row(horizontalArrangement = Arrangement.spacedBy(Dimens.s), verticalAlignment = Alignment.CenterVertically) {
+        widthField(Modifier.weight(1f)); Text("x"); lengthField(Modifier.weight(1f))
     }
     Button(onClick = { vm.addQuickRoom(name, w.replace(',', '.').toDoubleOrNull() ?: 0.0, l.replace(',', '.').toDoubleOrNull() ?: 0.0) }, Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text("Add room") }
 }
@@ -197,7 +214,7 @@ private fun QuickCanvas(rooms: List<QuickRoom>, onMove: (Int, Double, Double) ->
     val fill = Color(0xFF14313F); val edge = Color(0xFFA9BCD0); val star = Color(0xFFFBBF24)
     Canvas(
         Modifier.fillMaxWidth().height(220.dp)
-            .semantics { contentDescription = "Room layout: ${rooms.joinToString { "${it.name} ${QuickRoomText.size(it)}" }}. Press and hold a room, then drag to move it." }
+            .semantics { contentDescription = "Room layout: ${rooms.joinToString { "${it.name} ${QuickRoomText.size(it)}" }}. Press and hold a room, then drag to move it, or use the move buttons in the room list." }
             .pointerInput(right, bottom) {
                 val sc = min(size.width / right, size.height / bottom).toFloat()
                 awaitEachGesture {
@@ -220,9 +237,9 @@ private fun QuickCanvas(rooms: List<QuickRoom>, onMove: (Int, Double, Double) ->
             val tl = Offset(r.x.toFloat() * sc, r.y.toFloat() * sc); val sz = Size(r.widthM.toFloat() * sc, r.lengthM.toFloat() * sc)
             drawRect(fill, tl, sz); drawRect(edge, tl, sz, style = Stroke(3f))
             val label = (if (r.important) "\u2605 " else "") + r.name.ifBlank { "Room" }
-            val t = measurer.measure(label, TextStyle(color = if (r.important) star else Color.White, fontSize = 12.sp), maxLines = 2, softWrap = true, constraints = androidx.compose.ui.unit.Constraints(maxWidth = (sz.width - 8f).toInt().coerceAtLeast(1)))
+            val t = measurer.measureCapped(this, label, TextStyle(color = if (r.important) star else Color.White, fontSize = 12.sp), maxLines = 2, softWrap = true, constraints = androidx.compose.ui.unit.Constraints(maxWidth = (sz.width - 8f).toInt().coerceAtLeast(1)))
             drawText(t, topLeft = Offset(tl.x + 6f, tl.y + 4f))
-            val d = measurer.measure(QuickRoomText.size(r), TextStyle(color = Color(0xFFB8C7D4), fontSize = 10.sp), softWrap = false)
+            val d = measurer.measureCapped(this, QuickRoomText.size(r), TextStyle(color = Color(0xFFB8C7D4), fontSize = 10.sp), softWrap = false)
             drawText(d, topLeft = Offset(tl.x + 6f, (tl.y + sz.height - d.size.height - 4f).coerceAtLeast(tl.y + 4f)))
         }
     }
@@ -235,10 +252,11 @@ internal fun StepBar(s: SurveyUiState, vm: MapViewModel) {
     Surface(tonalElevation = 3.dp, shadowElevation = 6.dp, modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.padding(horizontal = Dimens.m, vertical = Dimens.s), verticalArrangement = Arrangement.spacedBy(Dimens.xs)) {
             Text(stepHint(s), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, minLines = 1, maxLines = 3)
-            Row(horizontalArrangement = Arrangement.spacedBy(Dimens.s)) {
-                OutlinedButton(onClick = vm::goBack, enabled = back != null, modifier = Modifier.heightIn(min = 48.dp)) { Text(back ?: "Back") }
-                Button(onClick = vm::goNext, enabled = next.enabled, modifier = Modifier.weight(1f).heightIn(min = 48.dp)) { Text(next.label) }
-            }
+            val big = LocalDensity.current.fontScale > 1.3f      // large text: the two buttons would squeeze each other, so stack them full width
+            val backButton: @Composable (Modifier) -> Unit = { m -> if (back != null) OutlinedButton(onClick = vm::goBack, modifier = m.heightIn(min = 48.dp)) { Text(back) } }      // no earlier step: no button (a greyed one looked invisible)
+            val nextButton: @Composable (Modifier) -> Unit = { m -> Button(onClick = vm::goNext, enabled = next.enabled, modifier = m.heightIn(min = 48.dp)) { Text(next.label) } }
+            if (big) Column(verticalArrangement = Arrangement.spacedBy(Dimens.s)) { nextButton(Modifier.fillMaxWidth()); backButton(Modifier.fillMaxWidth()) }
+            else Row(horizontalArrangement = Arrangement.spacedBy(Dimens.s)) { backButton(Modifier); nextButton(Modifier.weight(1f)) }
         }
     }
 }
@@ -271,7 +289,7 @@ internal fun stepHint(s: SurveyUiState): String = when (s.stage) {
         s.points.size < s.targetReadings -> "${plural(s.points.size, "reading")} of about ${s.targetReadings}. Cover every room, then see the results."
         else -> "Enough readings. See the results."
     }
-    SurveyStage.RESULTS -> "Rooms marked Weak need attention. Add readings to firm the answer up."
+    SurveyStage.RESULTS -> s.grid?.let { com.example.wifisensemobile.recommend.Headline.barHint(com.example.wifisensemobile.recommend.RoomStatuses.of(s.plan, it)) } ?: "Add readings to firm the answer up."
 }
 
 /** Plan, Router, Measure, Results: done steps show a tick, the current one is highlighted; a step that can be reached is tappable. */
@@ -279,6 +297,8 @@ internal fun stepHint(s: SurveyUiState): String = when (s.stage) {
 internal fun StepHeader(current: SurveyStage, reachable: (SurveyStage) -> Boolean = { false }, onStep: (SurveyStage) -> Unit = {}) {
     val labels = listOf("Plan", "Router", "Measure", "Results")
     val now = current.ordinal
+    val big = LocalDensity.current.fontScale > 1.3f
+    Column {
     Row(Modifier.fillMaxWidth().semantics { contentDescription = "Step ${now + 1} of 4: ${labels[now]}" }, horizontalArrangement = Arrangement.SpaceBetween) {
         labels.forEachIndexed { i, label ->
             val active = i == now
@@ -298,8 +318,10 @@ internal fun StepHeader(current: SurveyStage, reachable: (SurveyStage) -> Boolea
                     if (i < now) Icon(Icons.Filled.Check, null, Modifier.size(16.dp), tint = color)
                     else Text("${i + 1}", style = MaterialTheme.typography.labelMedium, color = if (active) MaterialTheme.colorScheme.onPrimary else color)
                 }
-                Text(label, style = MaterialTheme.typography.labelMedium, color = color, fontWeight = if (active) FontWeight.Bold else FontWeight.Normal)
+                if (!big) Text(label, style = MaterialTheme.typography.labelMedium, color = color, fontWeight = if (active) FontWeight.Bold else FontWeight.Normal, maxLines = 1, softWrap = false)
             }
         }
+    }
+    if (big) Text("Step ${now + 1} of 4: ${labels[now]}", Modifier.padding(top = Dimens.xs), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)      // large text: no room for four labels, name only the current step
     }
 }

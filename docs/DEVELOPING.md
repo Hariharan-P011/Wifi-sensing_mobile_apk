@@ -32,6 +32,7 @@ Dimension `distribution`: **offline** (default) and **cloud**, same application 
 | Re-record the images (after an intended UI change) | `./gradlew.bat recordRoborazziOfflineDebug` |
 | Check the UI still matches the images | `./gradlew.bat verifyRoborazziOfflineDebug` |
 
+`QuickMapScreenshotTest` (S4 results, presets, quick rooms) and `AccessibilityTest` (S5) add more: `a11y-*-x1.5.png` / `x2.0.png` render Diagnose, Results, the quick-rooms editor, the sticky bar and Settings at font scale 1.5 and 2.0. `AccessibilityTest` also audits touch targets (every clickable node must be at least 48 dp, counting the padding Material adds): add the new screen there when you add interactive controls. Canvas text is capped at 1.3x font scale (`measureCapped` in `RoomCanvas.kt`), the text around it scales fully.
 Images were recorded on Windows. Rendering can differ by a few pixels on another OS, so CI does not run verify (see the workflow); run it locally.
 
 ## Database

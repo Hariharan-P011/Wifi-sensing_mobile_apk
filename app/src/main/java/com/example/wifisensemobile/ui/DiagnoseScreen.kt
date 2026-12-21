@@ -68,7 +68,7 @@ fun DiagnoseScreen(
         item {
             Panel {
                 OutlinedTextField(
-                    value = state.label, onValueChange = onLabel, label = { Text("Where are you? (optional, e.g. kitchen)") },
+                    value = state.label, onValueChange = onLabel, label = { Text("Where are you?") }, supportingText = { Text("Optional, e.g. kitchen") },
                     singleLine = true, enabled = !state.running, modifier = Modifier.fillMaxWidth()
                 )
                 Button(onClick = onRun, enabled = !state.running, modifier = Modifier.fillMaxWidth()) { Text(if (state.running) "Checking..." else "Check Wi-Fi here") }

@@ -57,7 +57,7 @@ fun WithUiMode(mode: UiMode, content: @Composable () -> Unit) = CompositionLocal
 fun Explain(term: String, modifier: Modifier = Modifier) {
     val entry = Glossary.lookup(term) ?: return
     var open by rememberSaveable(term) { mutableStateOf(false) }
-    IconButton(onClick = { open = true }, modifier = modifier.size(32.dp)) {
+    IconButton(onClick = { open = true }, modifier = modifier.size(48.dp)) {      // 48 dp touch target, the picture stays small
         Icon(Icons.AutoMirrored.Outlined.HelpOutline, contentDescription = "What is ${entry.title}?", tint = Muted, modifier = Modifier.size(18.dp))
     }
     if (open) AlertDialog(

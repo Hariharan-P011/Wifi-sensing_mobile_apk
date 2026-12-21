@@ -54,7 +54,7 @@ fun SettingsScreen(
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(ScreenPadding), verticalArrangement = ScreenGap) {
             ScreenTitle("Settings")
             OutlinedTextField(
-                query, { query = it }, Modifier.fillMaxWidth(), singleLine = true, label = { Text("Search settings") },
+                query, { query = it }, Modifier.fillMaxWidth(), singleLine = true, label = { Text("Search") },
                 leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
                 trailingIcon = { if (query.isNotEmpty()) IconButton({ query = "" }) { Icon(Icons.Filled.Clear, contentDescription = "Clear search") } }
             )
