@@ -28,7 +28,8 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         val factory = appViewModelFactory(container)
-        sharedLink = intent?.data?.toString()
+        // after a recreate, restore what the viewer showed (null if the user closed it); first launch reads the link
+        sharedLink = if (savedInstanceState != null) savedInstanceState.getString(KEY_SHARED) else intent?.data?.toString()
         consumeLink()
         setContent {
             WifiSenseTheme { WifiSenseApp(factory, onScan = ::requestScan, sharedLink = sharedLink, onCloseShared = { sharedLink = null }) }
@@ -46,6 +47,11 @@ class MainActivity : ComponentActivity() {
     /** The link is handled once: clear it from the activity's intent so a recreate (rotation, process restore) does not reopen it. */
     private fun consumeLink() { setIntent(android.content.Intent(intent).setData(null)) }
 
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putString(KEY_SHARED, sharedLink)
+    }
+
     override fun onDestroy() {
         super.onDestroy()
         if (isFinishing) scans.shutdown()
@@ -54,4 +60,6 @@ class MainActivity : ComponentActivity() {
     private fun requestScan() {
         if (scans.hasPermission()) scans.scanNow() else permissionLauncher.launch(WifiScanner.permissionsToRequest())
     }
+
+    private companion object { const val KEY_SHARED = "shared_link" }
 }
