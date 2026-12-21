@@ -146,6 +146,6 @@ object PointsCodec {
             val xy = part.split(',')
             val x = xy.getOrNull(0)?.toDoubleOrNull()
             val y = xy.getOrNull(1)?.toDoubleOrNull()
-            if (x != null && y != null) Point2(x, y) else null
+            if (x != null && y != null && x.isFinite() && y.isFinite()) Point2(x, y) else null
         }
 }

@@ -56,6 +56,16 @@ class CloudCryptoTest {
         fails { SurveyBundle.decode(newer) }
     }
 
+    @Test fun craftedBundlesAreRejected() {
+        fun invalid(b: SurveyBundle) = try { SurveyBundle.validate(b); fail("expected InvalidBundleException") } catch (_: InvalidBundleException) {}
+        SurveyBundle.validate(bundle)
+        invalid(bundle.copy(widthM = Double.NaN)); invalid(bundle.copy(lengthM = Double.POSITIVE_INFINITY)); invalid(bundle.copy(widthM = 0.0)); invalid(bundle.copy(widthM = 5000.0))
+        invalid(bundle.copy(hotspotX = 900.0))
+        invalid(bundle.copy(points = listOf(BundlePoint(Double.NaN, 1.0, -50.0, 2))))
+        invalid(bundle.copy(shapes = listOf(BundleShape("ROOM", "DRYWALL", "0,0;NaN,3;4,3"))))
+        assertEquals(1, com.example.wifisensemobile.plan.PointsCodec.decode("1,2;Infinity,3;NaN,NaN").size)
+    }
+
     @Test fun passphraseUnwrapsTheDataKeyAndWrongOnesFail() {
         val record = KeyWrap.wrap(key, "correct horse battery staple")
         assertArrayEquals(key, KeyWrap.unwrap(record, "correct horse battery staple"))

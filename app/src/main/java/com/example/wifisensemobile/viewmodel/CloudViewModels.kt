@@ -7,6 +7,7 @@ import com.example.wifisensemobile.cloud.CloudController
 import com.example.wifisensemobile.cloud.CloudCrypto
 import com.example.wifisensemobile.cloud.CloudCryptoException
 import com.example.wifisensemobile.cloud.ShareLink
+import com.example.wifisensemobile.cloud.InvalidBundleException
 import com.example.wifisensemobile.cloud.SurveyBundle
 import com.example.wifisensemobile.data.SurveyRepository
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -59,6 +60,7 @@ class SharedSurveyViewModel(private val backend: CloudBackend) : ViewModel() {
             _state.value = try {
                 val sealed = backend.getShared(link.objectId) ?: return@launch run { _state.value = SharedViewState.Failed("This shared survey was not found. It may have been deleted.") }
                 SharedViewState.Loaded(SurveyBundle.decode(CloudCrypto.open(link.key, sealed, link.objectId)))
+            } catch (e: InvalidBundleException) { SharedViewState.Failed("This shared survey has invalid data, so it was not opened.")
             } catch (e: CloudCryptoException) { SharedViewState.Failed("Could not unlock this survey. The link may be incomplete.") }
             catch (e: Exception) { SharedViewState.Failed("Could not download it: ${e.message?.take(100) ?: "no connection?"}") }
         }

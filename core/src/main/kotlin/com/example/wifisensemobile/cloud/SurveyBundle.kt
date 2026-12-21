@@ -1,5 +1,6 @@
 package com.example.wifisensemobile.cloud
 
+import com.example.wifisensemobile.plan.PointsCodec
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 
@@ -31,7 +32,29 @@ data class SurveyBundle(
         fun decode(bytes: ByteArray): SurveyBundle {
             val b = try { json.decodeFromString(serializer(), bytes.toString(Charsets.UTF_8)) } catch (e: Exception) { throw CloudCryptoException("not a survey bundle") }
             if (b.format != FORMAT) throw CloudCryptoException("unsupported bundle format ${b.format}")
+            validate(b)
             return b
+        }
+
+        private const val MAX_SIZE_M = 500.0
+        private const val MARGIN_M = 5.0
+
+        /** Shared links are untrusted input: every number must be finite and the sizes and places sane. Throws [InvalidBundleException]. */
+        fun validate(b: SurveyBundle) {
+            fun bad(what: String): Nothing = throw InvalidBundleException("invalid survey data: $what")
+            fun size(v: Double) = v.isFinite() && v > 0 && v <= MAX_SIZE_M
+            if (!size(b.widthM) || !size(b.lengthM)) bad("room size")
+            fun x(v: Double) = v.isFinite() && v >= -MARGIN_M && v <= b.widthM + MARGIN_M
+            fun y(v: Double) = v.isFinite() && v >= -MARGIN_M && v <= b.lengthM + MARGIN_M
+            if (!x(b.hotspotX) || !y(b.hotspotY)) bad("hotspot")
+            if (b.walls.any { !x(it.x1) || !x(it.x2) || !y(it.y1) || !y(it.y2) }) bad("walls")
+            if (b.points.any { !x(it.x) || !y(it.y) || !it.rssi.isFinite() || it.stdDev?.isFinite() == false || it.z?.isFinite() == false }) bad("points")
+            for (s in b.shapes) {
+                val v = s.points.split(';').filter { it.isNotBlank() }
+                if (PointsCodec.decode(s.points).size != v.size) bad("shape")           // a malformed or non-finite vertex
+                if (PointsCodec.decode(s.points).any { !x(it.x) || !y(it.y) }) bad("shape")
+            }
+            if (listOf(b.backdropAlpha, b.backdropOffsetX, b.backdropOffsetY, b.backdropRotationDeg).any { !it.isFinite() } || b.backdropMPerPx?.let { !it.isFinite() || it <= 0 } == true) bad("photo")
         }
     }
 }

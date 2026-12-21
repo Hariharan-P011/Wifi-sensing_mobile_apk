@@ -9,7 +9,10 @@ import javax.crypto.spec.GCMParameterSpec
 import javax.crypto.spec.PBEKeySpec
 import javax.crypto.spec.SecretKeySpec
 
-class CloudCryptoException(message: String) : Exception(message)
+open class CloudCryptoException(message: String) : Exception(message)
+
+/** A bundle that decrypted fine but holds impossible values (a crafted or damaged share). */
+class InvalidBundleException(message: String) : CloudCryptoException(message)
 
 /**
  * Encryption for everything that leaves the phone. Object layout: `[format version: 1 byte][nonce: 12 bytes][AES-256-GCM ciphertext + 16-byte tag]`.
