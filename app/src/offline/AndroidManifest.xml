@@ -1,4 +1,0 @@
-<manifest xmlns:android="http://schemas.android.com/apk/res/android" xmlns:tools="http://schemas.android.com/tools">
-    <!-- A library (ML Kit, behind the QR scanner) adds INTERNET; the offline flavour must not have it. -->
-    <uses-permission android:name="android.permission.INTERNET" tools:node="remove" />
-</manifest>
