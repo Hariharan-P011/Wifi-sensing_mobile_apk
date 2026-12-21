@@ -13,6 +13,8 @@ import com.example.wifisensemobile.heatmap.ApMaps
 import com.example.wifisensemobile.recommend.Action
 import com.example.wifisensemobile.recommend.AdviceFacts
 import com.example.wifisensemobile.recommend.Advisor
+import com.example.wifisensemobile.recommend.DiagnoseFacts
+import com.example.wifisensemobile.database.DiagnosisDao
 import com.example.wifisensemobile.recommend.Recommendations
 import com.example.wifisensemobile.recommend.RuleAdvisor
 import com.example.wifisensemobile.ui.hotspotApMap
@@ -62,6 +64,8 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.withLock
 import com.example.wifisensemobile.mesh.HelperStatus
@@ -134,6 +138,11 @@ data class SurveyUiState(
     val uncertainty: HeatGrid? = null,
     /** Ranked advice (best first) from the [Advisor]; computed off the main thread once the model exists, empty before. */
     val advice: List<Action> = emptyList(),
+    /** "Can your router be moved?" / "Can you run a cable between rooms?" for this survey; null = not answered (the question is shown). */
+    val routerMovable: Boolean? = null,
+    val cablePossible: Boolean? = null,
+    /** The newest Diagnose run on the surveyed network, as facts for the advice (null when there is none). */
+    val diagnose: DiagnoseFacts? = null,
     /** "Stand here next": the standing cell where the map is least certain (farthest-from-readings until 3 readings exist). */
     val nextSpot: Point2? = null,
     /** The hotspot's primary channel centre and width (0 = unknown); the interference layer needs it. */
@@ -176,6 +185,7 @@ data class SurveyUiState(
 }
 
 /** The Map tab: room survey wizard, measuring, and saved surveys. */
+@OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
 class MapViewModel(
     private val scans: ScanRepository,
     private val surveys: SurveyRepository,
@@ -187,6 +197,7 @@ class MapViewModel(
     /** Where the heatmap model (leave-one-out fits, kriging) is computed; tests pass an immediate one. */
     private val modelDispatcher: kotlinx.coroutines.CoroutineDispatcher = Dispatchers.Default,
     private val advisor: Advisor = RuleAdvisor(),
+    private val diagnoses: DiagnosisDao? = null,
     private val clock: () -> Long = SystemClock::elapsedRealtime
 ) : ViewModel() {
     val scan: StateFlow<ScanUiState> = scans.state
@@ -228,13 +239,27 @@ class MapViewModel(
         }
         // Advice (settings, move, extender...) from the fitted model, off the main thread like the fit; latest inputs only.
         viewModelScope.launch(modelDispatcher) {
-            _survey.map { listOf(it.fit, it.plan, it.hotspotPos, it.points, it.apMaps, it.hotspotBssid) }.distinctUntilChanged().collectLatest {
+            _survey.map { listOf(it.fit, it.plan, it.hotspotPos, it.points, it.apMaps, it.hotspotBssid, it.routerMovable, it.cablePossible, it.diagnose) }.distinctUntilChanged().collectLatest {
                 val cur = _survey.value
                 val f = cur.fit; val hs = cur.hotspotPos
                 val advice = if (f == null || hs == null) emptyList() else advisor.advise(AdviceFacts(
                     cur.plan, hs, f, Recommendations.channels(cur.points, cur.hotspotBssid),
-                    Recommendations.bandAdvice(cur.plan, listOfNotNull(hotspotApMap(cur)) + cur.apMaps, f)))
+                    Recommendations.bandAdvice(cur.plan, listOfNotNull(hotspotApMap(cur)) + cur.apMaps, f),
+                    cur.diagnose, cur.routerMovable, cur.cablePossible,
+                    cur.plan.rooms.withIndex().mapNotNull { (i, r) -> r.name?.let { i to it } }.toMap(),
+                    cur.plan.rooms.withIndex().filter { it.value.important }.map { it.index }.toSet()))
                 _survey.update { if (it.advice == advice) it else it.copy(advice = advice) }
+            }
+        }
+        // The newest Diagnose run on the surveyed network feeds the advice ("internet down although Wi-Fi is fine").
+        diagnoses?.let { dao ->
+            viewModelScope.launch {
+                _survey.map { it.hotspotSsid }.distinctUntilChanged()
+                    .flatMapLatest { ssid -> if (ssid.isBlank()) flowOf(null) else dao.observeLatestFor(ssid) }
+                    .collect { d ->
+                        val facts = d?.takeIf { it.rssi != null }?.let { DiagnoseFacts(it.rssi!!.toInt(), it.linkMbps, it.routerAvgMs, it.routerLossPct, it.internetOk) }
+                        _survey.update { if (it.diagnose == facts) it else it.copy(diagnose = facts) }
+                    }
             }
         }
         mesh?.let { m ->
@@ -622,6 +647,24 @@ class MapViewModel(
 
     fun setShowValues(v: Boolean) = _survey.update { it.copy(showValues = v) }
 
+    /** The two ask-once answers on Results; null clears one. Saved with the survey, and the advice is recomputed. */
+    fun setRouterMovable(v: Boolean?) { _survey.update { it.copy(routerMovable = v) }; persistIfSaved() }
+    fun setCablePossible(v: Boolean?) { _survey.update { it.copy(cablePossible = v) }; persistIfSaved() }
+
+    /** Names room [index] of the plan (blank clears it). Saved with the survey; feeds the advice text and S4's per-room verdicts. */
+    fun renameRoom(index: Int, name: String) = editRoom(index) { it.copy(name = name.trim().take(40).ifBlank { null }) }
+
+    /** Stars room [index]: the advice weighs an important room x3. */
+    fun setRoomImportant(index: Int, important: Boolean) = editRoom(index) { it.copy(important = important) }
+
+    private fun editRoom(index: Int, f: (com.example.wifisensemobile.plan.PlanRoom) -> com.example.wifisensemobile.plan.PlanRoom) {
+        _survey.update { s ->
+            if (index !in s.plan.rooms.indices) s
+            else s.copy(plan = s.plan.copy(rooms = s.plan.rooms.mapIndexed { i, r -> if (i == index) f(r) else r }))
+        }
+        persistIfSaved()
+    }
+
     fun newSurvey() {
         stopWalk(); arAlign = null
         _survey.value.let { if (it.savedSurveyId == null) it.backdrop?.let { b -> backdrops.delete(b.file) } }   // an unsaved survey owns no photo
@@ -664,7 +707,7 @@ class MapViewModel(
         mesh?.setHostReadings(s.points.filter { it.sessionId == null }.map { it.pos })
         s.room ?: return@withLock
         val hs = s.hotspotPos ?: return@withLock
-        val id = surveys.save(s.savedSurveyId, s.plan, hs, s.hotspotSsid, s.hotspotBssid, s.points, s.backdrop)
+        val id = surveys.save(s.savedSurveyId, s.plan, hs, s.hotspotSsid, s.hotspotBssid, s.points, s.backdrop, s.routerMovable, s.cablePossible)
         if (s.savedSurveyId != id) _survey.update { it.copy(savedSurveyId = id) }
     }
 
@@ -674,7 +717,7 @@ class MapViewModel(
         _survey.value = freshSurvey().copy(
             stage = SurveyStage.MEASURE, editor = EditorState().loaded(sv.plan), backdrop = sv.backdrop,
             room = sv.room, plan = sv.plan, hotspotPos = sv.hotspotPos, hotspotSsid = sv.hotspotSsid, hotspotBssid = sv.hotspotBssid,
-            points = sv.points, savedSurveyId = id,
+            points = sv.points, savedSurveyId = id, routerMovable = sv.routerMovable, cablePossible = sv.cablePossible,
             hotspotFreqMhz = scans.state.value.networks.firstOrNull { it.bssid.equals(sv.hotspotBssid, true) }?.frequencyMhz ?: 0,
             message = "Loaded ${sv.name}. Tap the plan to add more readings."
         ).remodel()

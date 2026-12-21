@@ -183,6 +183,51 @@ class MigrationTest {
         } finally { db.close() }
     }
 
+    /** v9 -> v10: rooms get a null name and are not important, surveys have no answers yet, old Diagnose runs have no numbers; all can be set and read back. */
+    @Test
+    fun v9GainsRoomNamesAnswersAndDiagnoseNumbers() {
+        val ctx = ApplicationProvider.getApplicationContext<Context>()
+        createDb(ctx, 9).apply {
+            execSQL("INSERT INTO surveys (id,name,widthM,lengthM,hotspotX,hotspotY,hotspotSsid,hotspotBssid,createdAt,floor,backdropAlpha,syncId,updatedAt,backdropOffsetX,backdropOffsetY,backdropRotationDeg) VALUES (1,'Flat',5.0,4.0,1.0,2.0,'Net','aa:bb:cc:dd:ee:ff',1000,0,0.5,'abc',1000,0,0,0)")
+            execSQL("INSERT INTO plan_shapes (id,surveyId,kind,material,points) VALUES (1,1,'ROOM','DRYWALL','0.0,0.0;5.0,0.0;5.0,4.0;0.0,4.0')")
+            execSQL("INSERT INTO diagnoses (id,createdAt,label,ssid,summary,findings) VALUES (1,5,'kitchen','Net','Weak signal','[]')")
+            version = 9
+            close()
+        }
+        val db = openLatest(ctx)
+        try {
+            runBlocking {
+                val dao = db.surveyDao()
+                val room = dao.shapes(1).single()
+                assertNull(room.name); assertEquals(false, room.important)
+                val sv = dao.survey(1)!!
+                assertNull(sv.routerMovable); assertNull(sv.cablePossible)
+                dao.setAnswers(1, true, false)
+                assertEquals(true, dao.survey(1)!!.routerMovable); assertEquals(false, dao.survey(1)!!.cablePossible)
+                val old = db.diagnosisDao().latest()!!
+                assertEquals("kitchen", old.label); assertNull(old.rssi); assertNull(old.internetOk)
+                db.diagnosisDao().insert(DiagnosisEntity(createdAt = 9L, label = "office", ssid = "Net", summary = "OK", findings = "[]", rssi = -61.0, band = "5 GHz", linkMbps = 300, routerAvgMs = 4.0, routerLossPct = 0.0, internetOk = false))
+                val now = db.diagnosisDao().latest()!!
+                assertEquals(-61.0, now.rssi!!, 0.0); assertEquals(false, now.internetOk)
+            }
+        } finally { db.close() }
+    }
+
+    /** A room's name and star, and the two answers, survive a save and a load through the repository (every reading re-saves the plan). */
+    @Test
+    fun roomNamesAndAnswersSurviveSaveAndLoad() {
+        val ctx = ApplicationProvider.getApplicationContext<Context>()
+        val db = Room.inMemoryDatabaseBuilder(ctx, WifiDatabase::class.java).allowMainThreadQueries().build()
+        try {
+            val repo = com.example.wifisensemobile.data.SurveyRepository(db)
+            val plan = Plan(rooms = Plan.rectangle(5.0, 4.0).rooms.map { it.copy(name = "Office", important = true) })
+            val id = runBlocking { repo.save(null, plan, Point2(1.0, 1.0), "Net", "aa:bb:cc:dd:ee:ff", emptyList(), null, true, null) }
+            val back = runBlocking { repo.load(id)!! }
+            assertEquals("Office", back.plan.rooms.single().name); assertEquals(true, back.plan.rooms.single().important)
+            assertEquals(true, back.routerMovable); assertNull(back.cablePossible)
+        } finally { db.close() }
+    }
+
     /** Builds a database of the exported schema [version] (createSql of every entity), ready to be opened by Room. */
     private fun createDb(ctx: Context, version: Int): SQLiteDatabase {
         val dbFile = ctx.getDatabasePath(DB)
@@ -201,7 +246,7 @@ class MigrationTest {
     }
 
     private fun openLatest(ctx: Context) = Room.databaseBuilder(ctx, WifiDatabase::class.java, DB)
-        .addMigrations(WifiDatabase.MIGRATION_2_3, WifiDatabase.MIGRATION_3_4, WifiDatabase.MIGRATION_4_5, WifiDatabase.MIGRATION_5_6, WifiDatabase.MIGRATION_6_7, WifiDatabase.MIGRATION_7_8, WifiDatabase.MIGRATION_8_9)
+        .addMigrations(WifiDatabase.MIGRATION_2_3, WifiDatabase.MIGRATION_3_4, WifiDatabase.MIGRATION_4_5, WifiDatabase.MIGRATION_5_6, WifiDatabase.MIGRATION_6_7, WifiDatabase.MIGRATION_7_8, WifiDatabase.MIGRATION_8_9, WifiDatabase.MIGRATION_9_10)
         .allowMainThreadQueries()
         .build()
 

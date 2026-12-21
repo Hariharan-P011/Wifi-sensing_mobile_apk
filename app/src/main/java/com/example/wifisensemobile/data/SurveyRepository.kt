@@ -42,7 +42,10 @@ data class LoadedSurvey(
     val hotspotPos: Point2,
     val hotspotSsid: String,
     val hotspotBssid: String,
-    val points: List<SurveyPoint>
+    val points: List<SurveyPoint>,
+    /** The ask-once answers; null = not asked. */
+    val routerMovable: Boolean? = null,
+    val cablePossible: Boolean? = null
 ) {
     val room: Room get() = plan.bounds() ?: Room(1.0, 1.0)
 }
@@ -63,7 +66,7 @@ class SurveyRepository(private val db: WifiDatabase) {
     /** Inserts the survey (when [id] is null) or replaces the points of an existing one. Returns its id. */
     suspend fun save(
         id: Long?, plan: Plan, hotspot: Point2, hotspotSsid: String, hotspotBssid: String, points: List<SurveyPoint>,
-        backdrop: Backdrop? = null
+        backdrop: Backdrop? = null, routerMovable: Boolean? = null, cablePossible: Boolean? = null
     ): Long = db.withTransaction {
         val room = plan.bounds() ?: Room(1.0, 1.0)
         val existing = id?.takeIf { dao.survey(it) != null }       // a survey deleted meanwhile (e.g. by sync) is saved as a new one, not as orphan rows
@@ -77,6 +80,7 @@ class SurveyRepository(private val db: WifiDatabase) {
             )
         )
         if (existing != null) { dao.setSize(surveyId, room.widthM, room.lengthM); dao.touch(surveyId, System.currentTimeMillis()) }
+        dao.setAnswers(surveyId, routerMovable, cablePossible)
         dao.setBackdrop(surveyId, backdrop?.file, backdrop?.mPerPx, backdrop?.alpha ?: 0.5, backdrop?.offsetX ?: 0.0, backdrop?.offsetY ?: 0.0, backdrop?.rotationDeg ?: 0.0)
         dao.deleteReadings(surveyId)
         dao.deletePoints(surveyId)
@@ -89,7 +93,7 @@ class SurveyRepository(private val db: WifiDatabase) {
         }
         dao.deleteShapes(surveyId)
         dao.insertShapes(
-            plan.rooms.map { PlanShapeEntity(surveyId = surveyId, kind = "ROOM", material = it.material.name, points = PointsCodec.encode(it.vertices)) } +
+            plan.rooms.map { PlanShapeEntity(surveyId = surveyId, kind = "ROOM", material = it.material.name, points = PointsCodec.encode(it.vertices), name = it.name, important = it.important) } +
                 plan.obstacles.map { PlanShapeEntity(surveyId = surveyId, kind = "OBSTACLE", material = it.material.name, points = PointsCodec.encode(it.vertices)) } +
                 plan.openings.map { PlanShapeEntity(surveyId = surveyId, kind = "OPENING", material = "", points = PointsCodec.encode(listOf(it.a, it.b))) }
         )
@@ -103,7 +107,7 @@ class SurveyRepository(private val db: WifiDatabase) {
         val shapes = dao.shapes(id)
         fun verts(kind: String) = shapes.filter { it.kind == kind }
         val plan = Plan(
-            rooms = verts("ROOM").map { PlanRoom(PointsCodec.decode(it.points), WallMaterial.parse(it.material)) }.filter { it.vertices.size >= 3 },
+            rooms = verts("ROOM").map { PlanRoom(PointsCodec.decode(it.points), WallMaterial.parse(it.material), it.name, it.important) }.filter { it.vertices.size >= 3 },
             walls = dao.walls(id).map { Wall(it.x1, it.y1, it.x2, it.y2, WallMaterial.parse(it.material)) },
             obstacles = verts("OBSTACLE").map { Obstacle(PointsCodec.decode(it.points), WallMaterial.parse(it.material)) }.filter { it.vertices.size >= 3 },
             openings = verts("OPENING").mapNotNull { s -> PointsCodec.decode(s.points).let { if (it.size == 2) Opening(it[0], it[1]) else null } }
@@ -115,7 +119,8 @@ class SurveyRepository(private val db: WifiDatabase) {
             dao.points(id).map {
                 SurveyPoint(it.x, it.y, it.rssi, it.stdDev, it.sampleCount, it.source, it.bssid, it.band,
                     readings[it.id].orEmpty().map { r -> ApReading(r.bssid, r.ssid, r.band, r.rssi, r.frequencyMhz, r.widthMhz) }, it.z, it.deviceId, it.sessionId)
-            }
+            },
+            sv.routerMovable, sv.cablePossible
         )
     }
 
@@ -161,7 +166,8 @@ class SurveyRepository(private val db: WifiDatabase) {
             id = old?.id ?: 0, name = b.name, widthM = b.widthM, lengthM = b.lengthM, hotspotX = b.hotspotX, hotspotY = b.hotspotY,
             hotspotSsid = b.hotspotSsid, hotspotBssid = b.hotspotBssid, createdAt = b.createdAt, floor = b.floor,
             backdropFile = file, backdropMPerPx = b.backdropMPerPx, backdropAlpha = b.backdropAlpha,
-            backdropOffsetX = b.backdropOffsetX, backdropOffsetY = b.backdropOffsetY, backdropRotationDeg = b.backdropRotationDeg, syncId = b.syncId, updatedAt = b.updatedAt
+            backdropOffsetX = b.backdropOffsetX, backdropOffsetY = b.backdropOffsetY, backdropRotationDeg = b.backdropRotationDeg, syncId = b.syncId, updatedAt = b.updatedAt,
+            routerMovable = old?.routerMovable, cablePossible = old?.cablePossible      // answers are not synced; keep this phone's
         ))   // REPLACE keeps the old row id
         dao.deleteReadings(id); dao.deletePoints(id); dao.deleteWalls(id); dao.deleteShapes(id)
         dao.insertShapes(b.shapes.map { PlanShapeEntity(surveyId = id, kind = it.kind, material = it.material, points = it.points) })

@@ -27,7 +27,7 @@ data class WifiScanEntity(
     val scannedAt: Long
 )
 
-/** One surveyed room: its size, where the hotspot stands, and which AP is being surveyed. */
+/** One surveyed room: its size, where the router stands, and which AP is being surveyed. */
 @Entity(tableName = "surveys")
 data class SurveyEntity(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
@@ -50,7 +50,10 @@ data class SurveyEntity(
     /** v9: where the photo sits (user alignment): its top-left corner in plan metres and its clockwise turn in degrees. */
     @ColumnInfo(defaultValue = "0") val backdropOffsetX: Double = 0.0,
     @ColumnInfo(defaultValue = "0") val backdropOffsetY: Double = 0.0,
-    @ColumnInfo(defaultValue = "0") val backdropRotationDeg: Double = 0.0
+    @ColumnInfo(defaultValue = "0") val backdropRotationDeg: Double = 0.0,
+    /** v10: the user's answers to "Can your router be moved?" / "Can you run a cable between rooms?"; null = not asked yet. */
+    val routerMovable: Boolean? = null,
+    val cablePossible: Boolean? = null
 )
 
 /** v8: a deleted survey's id, kept so the deletion can reach the cloud and the user's other phones. */
@@ -98,7 +101,10 @@ data class PlanShapeEntity(
     val surveyId: Long,
     val kind: String,
     val material: String,
-    val points: String
+    val points: String,
+    /** v10, rooms only: what the user calls the room (null = unnamed) and whether it counts extra in the advice. */
+    val name: String? = null,
+    @ColumnInfo(defaultValue = "0") val important: Boolean = false
 )
 
 /** Every AP heard at one survey point (saved for scan-based readings). */
@@ -125,7 +131,15 @@ data class DiagnosisEntity(
     val ssid: String,
     /** The headline finding, for the history list. */
     val summary: String,
-    val findings: String
+    val findings: String,
+    /** v10: the numbers behind the run, so checks can be compared and fed to the advice; null on runs saved by older versions. */
+    val rssi: Double? = null,
+    val band: String? = null,
+    val linkMbps: Int? = null,
+    val routerAvgMs: Double? = null,
+    val routerLossPct: Double? = null,
+    /** Android's internet check: true reachable, false not, null unknown. */
+    val internetOk: Boolean? = null
 )
 
 @Dao
@@ -137,6 +151,10 @@ interface DiagnosisDao {
 
     @Query("SELECT * FROM diagnoses ORDER BY createdAt DESC LIMIT 1")
     suspend fun latest(): DiagnosisEntity?
+
+    /** The newest run on the network [ssid] (runs keep no BSSID), for the advice on that network's survey. */
+    @Query("SELECT * FROM diagnoses WHERE ssid = :ssid ORDER BY createdAt DESC LIMIT 1")
+    fun observeLatestFor(ssid: String): Flow<DiagnosisEntity?>
 
     @Query("SELECT * FROM diagnoses")
     suspend fun all(): List<DiagnosisEntity>
@@ -236,6 +254,9 @@ interface SurveyDao {
     @Query("UPDATE surveys SET backdropFile = :file, backdropMPerPx = :mPerPx, backdropAlpha = :alpha, backdropOffsetX = :offsetX, backdropOffsetY = :offsetY, backdropRotationDeg = :rotationDeg WHERE id = :id")
     suspend fun setBackdrop(id: Long, file: String?, mPerPx: Double?, alpha: Double, offsetX: Double, offsetY: Double, rotationDeg: Double)
 
+    @Query("UPDATE surveys SET routerMovable = :movable, cablePossible = :cable WHERE id = :id")
+    suspend fun setAnswers(id: Long, movable: Boolean?, cable: Boolean?)
+
     @Query("UPDATE surveys SET widthM = :w, lengthM = :l WHERE id = :id")
     suspend fun setSize(id: Long, w: Double, l: Double)
 
@@ -250,7 +271,7 @@ data class PointCount(val surveyId: Long, val count: Int)
 
 @Database(
     entities = [WifiScanEntity::class, SurveyEntity::class, SurveyPointEntity::class, SurveyWallEntity::class, PointReadingEntity::class, PlanShapeEntity::class, DiagnosisEntity::class, SyncTombstoneEntity::class],
-    version = 9,
+    version = 10,
     exportSchema = true
 )
 abstract class WifiDatabase : RoomDatabase() {
@@ -338,6 +359,18 @@ abstract class WifiDatabase : RoomDatabase() {
             }
         }
 
+        /** Room names and the important flag, the two ask-once answers, and the numbers of each Diagnose run (all nullable / default 0 for old rows). */
+        val MIGRATION_9_10 = object : Migration(9, 10) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE plan_shapes ADD COLUMN name TEXT")
+                db.execSQL("ALTER TABLE plan_shapes ADD COLUMN important INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE surveys ADD COLUMN routerMovable INTEGER")
+                db.execSQL("ALTER TABLE surveys ADD COLUMN cablePossible INTEGER")
+                for (col in listOf("rssi REAL", "band TEXT", "linkMbps INTEGER", "routerAvgMs REAL", "routerLossPct REAL", "internetOk INTEGER"))
+                    db.execSQL("ALTER TABLE diagnoses ADD COLUMN $col")
+            }
+        }
+
         @Volatile private var instance: WifiDatabase? = null
 
         fun getInstance(context: Context): WifiDatabase =
@@ -346,7 +379,7 @@ abstract class WifiDatabase : RoomDatabase() {
                     context.applicationContext,
                     WifiDatabase::class.java,
                     "wifisense_mobile.db"
-                ).addMigrations(MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9).build().also { instance = it }
+                ).addMigrations(MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10).build().also { instance = it }
             }
     }
 }

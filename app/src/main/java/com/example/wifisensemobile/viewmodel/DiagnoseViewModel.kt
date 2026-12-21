@@ -77,7 +77,9 @@ class DiagnoseViewModel(
                 DiagnoseResult(now(), label, null, null, null, null, listOf(Finding(1, "The check could not finish", e.message ?: "Unexpected error.", "Try again.")), emptyList())
             }
             _state.update { it.copy(running = false, step = "", result = result) }
-            dao.insert(DiagnosisEntity(createdAt = result.at, label = label, ssid = result.link?.ssid.orEmpty(), summary = Diagnosis.headline(result.findings), findings = Diagnosis.encode(result.findings)))
+            dao.insert(DiagnosisEntity(createdAt = result.at, label = label, ssid = result.link?.ssid.orEmpty(), summary = Diagnosis.headline(result.findings), findings = Diagnosis.encode(result.findings),
+                rssi = result.link?.rssi?.toDouble(), band = result.link?.band?.label, linkMbps = result.link?.linkMbps,
+                routerAvgMs = result.gateway?.takeIf { it.received > 0 }?.avgMs, routerLossPct = result.gateway?.lossPct, internetOk = result.validated))
         }
     }
 

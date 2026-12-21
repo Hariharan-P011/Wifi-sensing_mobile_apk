@@ -11,8 +11,11 @@ import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToLong
 
-/** A room: a rectangle or polygon, vertices in metres (x right, y down, never negative). Its edges are walls of [material]. */
-data class PlanRoom(val vertices: List<Point2>, val material: WallMaterial = WallMaterial.DRYWALL)
+/**
+ * A room: a rectangle or polygon, vertices in metres (x right, y down, never negative). Its edges are walls of [material].
+ * [name] is what the user calls it (null until named); [important] weights it x3 when advice is ranked (a home office, say).
+ */
+data class PlanRoom(val vertices: List<Point2>, val material: WallMaterial = WallMaterial.DRYWALL, val name: String? = null, val important: Boolean = false)
 
 /** Furniture or a cabinet: the signal loses a little per edge crossed plus dB per metre inside, by [material] (see [Volume]). */
 data class Obstacle(val vertices: List<Point2>, val material: WallMaterial = WallMaterial.WOOD)
