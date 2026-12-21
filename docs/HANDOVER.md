@@ -1,16 +1,16 @@
 # Handover: Wi-Fi Sense 2.0 redesign (now at 2.1.0-alpha01)
 
-Branch `feature/redesign` (55 commits ahead of `main`; `main` is unchanged). Nothing is merged: review it, then merge if you want it.
+Branch `feature/redesign` (94 commits ahead of `main`; `main` is unchanged; tags `v2.0.0-alpha01`, `v2.1.0-alpha01`; release reports in `releases/`). Nothing is merged: review it, then merge if you want it.
 
 ## What the app is now
-A Wi-Fi **diagnosis** tool, not just a heatmap. Four tabs:
+A Wi-Fi **diagnosis** tool, not just a heatmap. Four tabs (opens on Diagnose):
 
 | Tab | Does |
 |-|-|
 | Diagnose | "Why is my Wi-Fi slow here?": measures signal, link speed, router round trip, channel load; explains the likely cause and the fix |
 | Map | Floor-plan editor (walls, obstacles, doors, photo backdrop) → walk survey → heatmap with an uncertainty layer, best-AP map, PDF export |
 | Networks | Nearby APs, channel congestion, recommended channel (the original app's job) |
-| Settings | Auto scan, Drone watch (experimental, moved here), optional cloud backup, About |
+| Settings | Mode (Simple / Advanced / Expert), search, auto scan, Drone watch (Expert), optional cloud backup, About |
 
 ## What's new in 2.1.0-alpha01 ("answer first, depth on demand")
 - **Three modes** (Settings, remembered): Simple (verdict, one action, plain words), Advanced (+ dBm, all layers, channel table), Expert (+ model card, editable walls, sessions, Drone watch). Same data in every mode; "?" explains terms.
