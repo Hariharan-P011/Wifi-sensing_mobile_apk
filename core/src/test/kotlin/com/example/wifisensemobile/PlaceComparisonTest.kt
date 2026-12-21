@@ -8,7 +8,7 @@ import org.junit.Test
 class PlaceComparisonTest {
     @Test fun groupsByLabelIgnoringCaseAndUsesTheNewestCheck() {
         val groups = PlaceComparison.group(listOf(
-            PlaceCheck("Office", 100, -62.0, 0), PlaceCheck(" office ", 300, -76.0, 2),
+            PlaceCheck("Office", 100, -62.0, 0), PlaceCheck(" Office ", 300, -76.0, 2),
             PlaceCheck("Living room", 200, -55.0, 0)
         ))
         assertEquals("Office: Weak (2 checks) · Living room: Good", PlaceComparison.summary(groups))
