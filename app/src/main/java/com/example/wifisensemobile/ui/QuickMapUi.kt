@@ -5,7 +5,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
-import androidx.compose.foundation.gestures.awaitTouchSlopOrCancellation
+import androidx.compose.foundation.gestures.awaitLongPressOrCancellation
 import androidx.compose.foundation.gestures.drag
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -132,13 +132,13 @@ internal fun QuickRoomsPanel(s: SurveyUiState, vm: MapViewModel, showDrawSwitch:
             OutlinedButton(onClick = { vm.setQuickMode(false) }) { Text("Use the drawing tools") }
             return@Panel
         }
-        if (rooms.isEmpty()) Hint("Type each room's name and size, then press Add room. Rooms line up side by side; drag one to move it.")
-        else {
+        if (rooms.isEmpty()) Hint("Type each room's name and size, then press Add room. Rooms line up side by side; press and hold one to move it.")
+        AddRoomForm(rooms.size, s.preset, vm)      // first, so it stays where the thumb is while the room list grows below it
+        if (rooms.isNotEmpty()) {
             QuickCanvas(rooms, vm::moveQuickRoom)
-            Hint("Drag a room to move it. Rooms that touch share a wall.")
+            Hint("Press and hold a room, then drag to move it. Rooms that touch share a wall.")
             rooms.forEachIndexed { i, r -> RoomRow(i, r, vm) }
         }
-        AddRoomForm(rooms.size, s.preset, vm)
         s.fieldError?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
         if (showDrawSwitch) TextButton(onClick = { vm.setQuickMode(false) }) { Text("Draw the plan instead") }
     }
@@ -197,7 +197,7 @@ private fun QuickCanvas(rooms: List<QuickRoom>, onMove: (Int, Double, Double) ->
     val fill = Color(0xFF14313F); val edge = Color(0xFFA9BCD0); val star = Color(0xFFFBBF24)
     Canvas(
         Modifier.fillMaxWidth().height(220.dp)
-            .semantics { contentDescription = "Room layout: ${rooms.joinToString { "${it.name} ${QuickRoomText.size(it)}" }}. Drag a room to move it." }
+            .semantics { contentDescription = "Room layout: ${rooms.joinToString { "${it.name} ${QuickRoomText.size(it)}" }}. Press and hold a room, then drag to move it." }
             .pointerInput(right, bottom) {
                 val sc = min(size.width / right, size.height / bottom).toFloat()
                 awaitEachGesture {
@@ -206,7 +206,7 @@ private fun QuickCanvas(rooms: List<QuickRoom>, onMove: (Int, Double, Double) ->
                     val i = now.indexOfLast { mx in it.x..it.right && my in it.y..it.bottom }
                     if (i < 0) return@awaitEachGesture
                     val r0 = now[i]
-                    awaitTouchSlopOrCancellation(down.id) { change, _ -> change.consume() } ?: return@awaitEachGesture
+                    awaitLongPressOrCancellation(down.id) ?: return@awaitEachGesture      // a quick swipe over a room still scrolls the page; press and hold to move it
                     drag(down.id) { change ->
                         change.consume()
                         val d = change.position - down.position
