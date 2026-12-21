@@ -25,6 +25,11 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.drawText
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.unit.sp
+import com.example.wifisensemobile.heatmap.HeatColors
 import com.example.wifisensemobile.cloud.SurveyBundle
 import com.example.wifisensemobile.plan.PointsCodec
 import com.example.wifisensemobile.viewmodel.ShareUiState
@@ -67,7 +72,7 @@ fun SharedSurveyScreen(state: SharedViewState, onClose: () -> Unit) {
             is SharedViewState.Failed -> Panel { Text(state.message, color = Danger) }
             is SharedViewState.Loaded -> Panel(state.bundle.name) {
                 SharedPlan(state.bundle)
-                Hint("${state.bundle.points.size} measured points, room ${"%.1f".format(state.bundle.widthM)} x ${"%.1f".format(state.bundle.lengthM)} m. Dot colour: green strong, amber fair, red weak.")
+                Hint("${state.bundle.points.size} measured points, room ${"%.1f".format(state.bundle.widthM)} x ${"%.1f".format(state.bundle.lengthM)} m. Each dot shows its signal in dBm; brighter yellow-green is stronger, darker blue-purple is weaker.")
             }
         }
         OutlinedButton(onClick = onClose) { Text("Close") }
@@ -81,6 +86,7 @@ private fun SharedPlan(b: SurveyBundle) {
     val maxX = max(b.widthM, all.maxOfOrNull { it.x } ?: 0.0).coerceAtLeast(1.0)
     val maxY = max(b.lengthM, all.maxOfOrNull { it.y } ?: 0.0).coerceAtLeast(1.0)
     val fill = MaterialTheme.colorScheme.surfaceVariant; val line = MaterialTheme.colorScheme.outline
+    val measurer = rememberTextMeasurer(); val textColor = MaterialTheme.colorScheme.onSurface
     Canvas(Modifier.fillMaxWidth().aspectRatio((maxX / maxY).toFloat().coerceIn(0.5f, 2f))) {
         val sc = min(size.width / maxX.toFloat(), size.height / maxY.toFloat())
         fun o(x: Double, y: Double) = Offset(x.toFloat() * sc, y.toFloat() * sc)
@@ -89,7 +95,12 @@ private fun SharedPlan(b: SurveyBundle) {
             drawPath(path, fill); drawPath(path, line, style = Stroke(2f))
         }
         for (w in b.walls) drawLine(line, o(w.x1, w.y1), o(w.x2, w.y2), 3f)
-        for (p in b.points) drawCircle(if (p.rssi >= -60) Color(0xFF16A34A) else if (p.rssi >= -75) Color(0xFFF59E0B) else Color(0xFFDC2626), 7f, o(p.x, p.y))
+        for (p in b.points) {                  // same colour-blind-safe ramp as the signal map, and the dBm value beside each dot
+            drawCircle(Color.Black, 9f, o(p.x, p.y)); drawCircle(Color(HeatColors.argb(p.rssi)), 7f, o(p.x, p.y))
+            val t = measurer.measure(p.rssi.toInt().toString(), TextStyle(color = textColor, fontSize = 11.sp), softWrap = false)
+            val x = (o(p.x, p.y).x + 11f).coerceAtMost((size.width - t.size.width).coerceAtLeast(0f))
+            drawText(t, topLeft = Offset(x, (o(p.x, p.y).y - 20f).coerceAtLeast(0f)))
+        }
         drawCircle(Color.Black, 9f, o(b.hotspotX, b.hotspotY)); drawCircle(Color.White, 6f, o(b.hotspotX, b.hotspotY))
     }
 }

@@ -477,7 +477,7 @@ private fun LayerView(vm: MapViewModel, s0: SurveyUiState, room: Room, need: Int
         }
         showSd -> {
             ScaleLegend(listOf(uncertaintyColor(0.0), uncertaintyColor(3.0), uncertaintyColor(6.0)), "0 dB (measured)", "\u00b13", "\u00b16+ dB (guess)")
-            Hint("How far the estimate may be off (one standard deviation). It is 0 at your readings and grows away from them: measure in the red areas to firm the map up.")
+            Hint("How far the estimate may be off (one standard deviation). It is 0 at your readings and grows away from them: measure in the dark areas to firm the map up.")
         }
         showInterf -> {
             ScaleLegend(listOf(interferenceColor(0.0), interferenceColor(50.0), interferenceColor(100.0)), "0 clear", "50", "100 crowded")
@@ -556,19 +556,22 @@ private fun StatRow(label: String, value: String) {
     }
 }
 
-/** 0 (clear) to 100 (crowded): green, amber, red. */
-internal fun interferenceColor(score: Double): Color =
-    if (score < 50) lerp(Color(0xFF2E9E5B), Color(0xFFE0A526), (score / 50.0).toFloat().coerceIn(0f, 1f)) else lerp(Color(0xFFE0A526), Color(0xFFD64545), ((score - 50) / 50.0).toFloat().coerceIn(0f, 1f))
-
-/** 0 Mbps (red) to [top] (green). */
-internal fun speedColor(mbps: Double, top: Double): Color {
-    val f = (mbps / top).toFloat().coerceIn(0f, 1f)
-    return if (f < 0.5f) lerp(Color(0xFFD64545), Color(0xFFE0A526), f * 2) else lerp(Color(0xFFE0A526), Color(0xFF2E9E5B), (f - 0.5f) * 2)
+/** Colour-blind-safe (viridis-like) ramp shared by the layers: bright = good, dark purple = bad, like the signal map. [f] 0 = good end, 1 = bad end. */
+private val viridis = listOf(Color(0xFFFDE725), Color(0xFF5DC863), Color(0xFF21908C), Color(0xFF3B528B), Color(0xFF440154))
+private fun ramp(f: Float): Color {
+    val x = f.coerceIn(0f, 1f) * (viridis.size - 1)
+    val i = x.toInt().coerceAtMost(viridis.size - 2)
+    return lerp(viridis[i], viridis[i + 1], x - i)
 }
 
-/** Low (green) to high (red) uncertainty in dB. */
-internal fun uncertaintyColor(sd: Double): Color =
-    lerp(Color(0xFF2E9E5B), Color(0xFFD64545), (sd / 6.0).coerceIn(0.0, 1.0).toFloat()).let { if (sd in 2.0..4.0) lerp(it, Color(0xFFE0A526), 0.35f) else it }
+/** 0 (clear, bright) to 100 (crowded, dark). */
+internal fun interferenceColor(score: Double): Color = ramp((score / 100.0).toFloat())
+
+/** 0 Mbps (dark) to [top] (bright). */
+internal fun speedColor(mbps: Double, top: Double): Color = ramp(1f - (mbps / top).toFloat())
+
+/** Low (bright) to high (dark) uncertainty in dB. */
+internal fun uncertaintyColor(sd: Double): Color = ramp((sd / 6.0).toFloat())
 
 /** A colour bar with three labels (low, middle, high). */
 @Composable
