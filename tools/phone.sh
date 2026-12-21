@@ -64,7 +64,7 @@ int() { [[ "$1" =~ ^[0-9]+$ ]] || die "not a number: $1"; }
 # Keep touches away from the status bar (top) and the gesture bar (bottom).
 in_safe_band() {
   local y="$1" h; h="$(screen_h)"
-  (( y > h * 4 / 100 && y < h * 94 / 100 )) || die "refused: y=$y too close to the screen edge"
+  (( y > h * 4 / 100 && y < h * 97 / 100 )) || die "refused: y=$y too close to the screen edge"
 }
 
 case "$ACTION" in
