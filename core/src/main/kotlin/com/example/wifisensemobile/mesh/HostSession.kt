@@ -222,6 +222,7 @@ class HostSession(
         if (peers.values.any { it !== p && it.deviceId == m.deviceId && it.status == PeerStatus.ACTIVE }) {
             send(p.id, Reject("This device is already in the session.")); p.status = PeerStatus.REJECTED; transport.disconnect(p.id); return
         }
+        inbound.resetSeq(m.deviceId)
         p.deviceId = m.deviceId; p.model = m.model; p.status = PeerStatus.ACTIVE
         book.prior(m.model)?.let { p.offset = it; p.kind = OffsetKind.PRIOR }
         send(p.id, JoinAccepted(sessionId, p.role, PlanDto.of(plan), hotspot.x, hotspot.y, hotspotBssid, hotspotSsid, clock()))

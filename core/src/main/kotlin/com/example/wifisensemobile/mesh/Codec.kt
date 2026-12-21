@@ -94,7 +94,10 @@ class Codec(secret: ByteArray) {
 class Inbound(private val codec: Codec, private val bounds: () -> Room?) {
     val dropped = HashMap<DropReason, Int>()
     val totalDropped: Int get() = dropped.values.sum()
-    private val lastSeq = HashMap<String, Long>()
+    private val lastSeq = HashMap<Pair<String, String>, Long>()
+
+    /** A device (re)joined: its sequence numbers start again from the beginning. */
+    fun resetSeq(deviceId: String) { lastSeq.keys.removeAll { it.second == deviceId } }
     private val recent = HashMap<String, ArrayDeque<Long>>()
 
     private fun drop(r: DropReason, msg: Msg? = null): Verdict { dropped.merge(r, 1, Int::plus); return Verdict.Dropped(r, msg) }
@@ -109,9 +112,10 @@ class Inbound(private val codec: Codec, private val bounds: () -> Room?) {
         val msg = (v as Verdict.Ok).msg
         if (!Validate.inRange(msg, bounds())) return drop(DropReason.OUT_OF_RANGE)
         if (msg is Sample) {
-            val last = lastSeq[msg.deviceId]
+            val key = peer to msg.deviceId        // per sender: another phone claiming this deviceId cannot move its counter
+            val last = lastSeq[key]
             if (last != null && msg.seq <= last) return drop(DropReason.NON_INCREASING_SEQ, msg)
-            lastSeq[msg.deviceId] = msg.seq
+            lastSeq[key] = msg.seq
         }
         return v
     }

@@ -90,6 +90,15 @@ class ProtocolTest {
         assertNotNull(d.msg)                                                            // the host can still ack a known id
     }
 
+    @Test fun rejoinRestartsSequenceAndAnotherPeerCannotPoisonIt() {
+        val inb = inbound()
+        assertTrue(inb.receive("p", codec.encode(sample(5)), 0) is Verdict.Ok)
+        inb.receive("q", codec.encode(sample(900)), 100)                                // peer q claims dev-1: its own counter only
+        assertTrue(inb.receive("p", codec.encode(sample(6)), 200) is Verdict.Ok)
+        inb.resetSeq("dev-1")                                                           // dev-1 rejoined: counting starts over
+        assertTrue(inb.receive("p", codec.encode(sample(1)), 300) is Verdict.Ok)
+    }
+
     @Test fun moreThanTwentyMessagesPerSecondPerPeerAreDropped() {
         val inb = inbound()
         repeat(20) { assertTrue(recv(inb, Leave(), it * 10L) is Verdict.Ok) }
