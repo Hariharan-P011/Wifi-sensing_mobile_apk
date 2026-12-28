@@ -20,3 +20,26 @@ tools/devices.local
 # Firebase config for the optional cloud build (never commit)
 /app/google-services.json
 /app/src/cloud/google-services.json
+
+# agent template
+.agents/state/log.md
+.agents/state/user.md
+.agents/state/inbox.md
+CLAUDE.local.md
+.claude/settings.local.json
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+secrets/
+Thumbs.db
+*.swp
+*.log
+tmp/
+__pycache__/
+
+# machine-specific agent config (absolute paths)
+.claude/settings.json
+.claude/hooks/
+.claude/away.flag
