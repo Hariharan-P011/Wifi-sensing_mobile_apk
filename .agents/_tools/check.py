@@ -10,6 +10,11 @@ import graph
 
 ROOT = Path(__file__).resolve().parents[2]
 PRIVATE = [".agents/state/" + n for n in ("log.md", "user.md", "inbox.md")]
+LIMITS = {"AGENTS.md": 60, ".agents/_shared/project-context.md": 60, ".agents/_shared/rules.md": 80,
+          ".agents/_shared/parts.md": 60, ".agents/_shared/architecture.md": 80,
+          ".agents/state/tasklist.md": 60, ".agents/state/requirements.md": 100,
+          ".agents/state/decisions.md": 100, ".agents/state/review-later.md": 60,
+          ".agents/state/user.md": 40}
 
 
 def read(path):
@@ -49,10 +54,15 @@ def check(root=ROOT):
         short = rel.removeprefix(".agents/")
         if doc.parent.name != "docs" and short not in routed and doc.name not in routed:
             errors.append(f"{rel}: nothing points to it")
-    if len(read(root / "AGENTS.md").splitlines()) > 60:
-        errors.append("AGENTS.md: over 60 lines; move content into .agents/")
+    stages = {p.relative_to(root).as_posix(): 40 for p in root.glob(".agents/stages/*/CONTEXT.md")}
+    for rel, limit in {**LIMITS, **stages}.items():
+        if len(read(root / rel).splitlines()) > limit:
+            errors.append(f"{rel}: over {limit} lines; move detail to .agents/docs/ (old entries to archive.md)")
+    loose = graph.uncovered(graph.parts(root), root)
+    if loose:
+        warnings.append(f"{len(loose)} code files belong to no part: run .agents/_tools/graph.py survey")
     for doc in sorted((root / ".agents/docs").glob("*.md")):
-        if doc.name != "CONTEXT.md" and doc.name not in read(root / ".agents/docs/CONTEXT.md"):
+        if doc.name not in ("CONTEXT.md", "archive.md") and doc.name not in read(root / ".agents/docs/CONTEXT.md"):
             errors.append(f".agents/docs/{doc.name}: not listed in .agents/docs/CONTEXT.md")
     for line in read(root / ".agents/state/tasklist.md").splitlines():
         if line.lstrip("- ").startswith("[~]"):

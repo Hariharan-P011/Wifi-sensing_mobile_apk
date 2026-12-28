@@ -14,3 +14,6 @@ p=$(field prompt | sed -E 's/<ide_[a-z_]+>[^<]*<\/ide_[a-z_]+>([\]n)*//g')
 id=$(field session_id)
 [ -f "$state/log.md" ] || printf '# Log\n<!-- Append only, oldest first: read the tail. -->\n' > "$state/log.md"
 printf '\n## %s%s\n> %s\n' "$now" "${id:+ · session ${id:0:8}}" "${p:-(prompt not parsed)}" >> "$state/log.md"
+python=python3
+"$python" -c '' 2>/dev/null || python=python
+"$python" "$(dirname "$0")/turn.py" start

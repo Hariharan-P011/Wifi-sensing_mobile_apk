@@ -6,7 +6,8 @@
 
 ## Process
 1. Stop everything you started (processes, servers, watchers); confirm no background tasks or open ports are left. Leave one only if asked.
-2. Update what changed: project-context, architecture, parts (then `graph.py`), tools, local-files (every new ignored file), dictionary, docs, `README.md` (fill the sections you know, delete ones that don't apply).
+2. Reread project-context, parts and architecture: fix anything now stale. Update what changed: project-context, architecture, parts (then `graph.py`), tools, local-files (every new ignored file), dictionary, docs, `README.md` (fill the sections you know, delete ones that don't apply).
+   Over a `check.py` size limit → move finished or superseded entries to `.agents/docs/archive.md`.
 3. Task with a visible outcome → one plain line in `CHANGELOG.md`, today's date, newest first. Never read it for context.
 4. Update "Current status" in tasklist; first mark finished tasks `[x]`, then prune them (log keeps history).
 5. User stated a preference or contradicted you → `.agents/state/user.md`.

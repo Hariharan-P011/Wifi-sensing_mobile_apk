@@ -3,6 +3,7 @@
 
   python3 .agents/_tools/graph.py                rewrite .agents/_shared/map.md
   python3 .agents/_tools/graph.py impact PART    what a change to PART can break
+  python3 .agents/_tools/graph.py survey         parts rows for code that no part covers yet
 """
 import re
 import sys
@@ -11,7 +12,9 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 CODE = {".py", ".js", ".jsx", ".ts", ".tsx", ".java", ".kt", ".c", ".h", ".cpp", ".hpp",
         ".go", ".rs", ".rb", ".php", ".swift", ".dart", ".cs", ".sh"}
-SKIP = {".git", ".agents", ".venv", "venv", "node_modules", "__pycache__", "build", "dist", "target"}
+SKIP = {".git", ".agents", ".claude", "tmp", ".venv", "venv", "node_modules", "__pycache__", "build", "dist", "target"}
+MANIFESTS = ("package.json", "pyproject.toml", "requirements.txt", "Cargo.toml", "go.mod",
+             "pom.xml", "build.gradle", "Makefile", "CMakeLists.txt", "pubspec.yaml", "composer.json", "Gemfile")
 IMPORT = re.compile(r"^\s*(?:from\s|import\s|#include\s|use\s|require|export\s.*\sfrom\s)|require\(")
 
 
@@ -115,6 +118,33 @@ def impact(table, target):
     return [f"{n}: {table[n]['also']}" for n in hit]
 
 
+def uncovered(table, root=ROOT):
+    covered = {f for part in table.values() for f in code_files(root, part["where"])}
+    return [f for f in code_files(root, ["."]) if f not in covered]
+
+
+def survey(table, root=ROOT):
+    files = [f.relative_to(root) for f in uncovered(table, root)]
+    packages = {}
+    for path in files:
+        if len(path.parts) > 2:
+            packages.setdefault(path.parts[0], set()).add(path.parts[1])
+    groups = {}
+    for path in files:
+        top = path.parts[0]
+        loose = any(f.parts[0] == top and len(f.parts) == 2 for f in files)
+        split = top in packages and (len(packages[top]) > 1 or not loose)
+        if split and len(path.parts) > 2:
+            groups.setdefault("/".join(path.parts[:2]), set())
+        elif split:
+            groups.setdefault(top, set()).add(path.as_posix())
+        else:
+            groups.setdefault(top, set())
+    rows = [f"| {Path(key).stem} | `{', '.join(sorted(loose)) or key}` | | ⚠ |" for key, loose in sorted(groups.items())]
+    manifests = [n for n in MANIFESTS if (root / n).is_file()]
+    return [f"manifests: {', '.join(manifests) or 'none found'}", *rows]
+
+
 def problems(root=ROOT):
     table = parts(root)
     found = [f"parts.md: {n} depends on unknown part {d}"
@@ -132,6 +162,8 @@ if __name__ == "__main__":
     if sys.argv[1:] == []:
         (ROOT / ".agents/_shared/map.md").write_text(mermaid(table), encoding="utf-8")
         print("wrote .agents/_shared/map.md")
+    elif sys.argv[1:] == ["survey"]:
+        print("\n".join(survey(table)))
     elif len(sys.argv) == 3 and sys.argv[1] == "impact" and sys.argv[2] in table:
         print("\n".join(impact(table, sys.argv[2])))
     else:

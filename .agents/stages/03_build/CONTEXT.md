@@ -15,7 +15,7 @@
 
 ## Outputs
 - Code and tests
-- `.agents/state/log.md`: one line per task, `- HH:MM agent-name (model) for <user> Tn: done · files: … · checks: …` (every file created, edited, moved, deleted). Append only. Closing doc edits go in the last task's line. On failure: error, last good step, partial changes.
+- `.agents/state/log.md`: one line per task, `- HH:MM agent-name (model) for <user> Tn: done · files: … · checks: …`, ending the last line with `· context: <files updated | none needed>` (every file created, edited, moved, deleted). Append only. Closing doc edits go in the last task's line. On failure: error, last good step, partial changes.
 
 ## Check
 Tests for what you touched pass.
